@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "199740026106",
+    "project_id": "dinego-a38bc",
+    "storage_bucket": "dinego-a38bc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:199740026106:android:0309c408a7d8b0bdc56d43",
+        "android_client_info": {
+          "package_name": "com.dinego.dine_go"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNG-GI-SWWG3A5ECrxyFyLbhrPcCylolc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
