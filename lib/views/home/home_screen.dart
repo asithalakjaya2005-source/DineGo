@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
+import '../../models/restaurant_model.dart';
 import '../../utils/validators.dart';
 import '../../viewmodels/auth_viewmodel.dart';
-import '../../widgets/app_logo.dart';
+import '../../viewmodels/restaurant_viewmodel.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/error_message.dart';
+import '../../widgets/restaurant_card.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   final AuthViewModel viewModel;
 
   const HomeScreen({
@@ -16,11 +18,43 @@ class HomeScreen extends StatelessWidget {
     required this.viewModel,
   });
 
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final RestaurantViewModel _restaurantViewModel;
+
+  final _searchController = TextEditingController();
+
+  AuthViewModel get _authViewModel => widget.viewModel;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _restaurantViewModel = RestaurantViewModel();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _restaurantViewModel.dispose();
+
+    super.dispose();
+  }
+
+  // Clear restaurant search and category filters
+  void _clearFilters() {
+    _searchController.clear();
+    _restaurantViewModel.clearFilters();
+
+    FocusScope.of(context).unfocus();
+  }
+
   // Display logout confirmation
-  Future<void> _confirmLogout(
-      BuildContext context,
-      ) async {
-    if (viewModel.isBusy) return;
+  Future<void> _confirmLogout() async {
+    if (_authViewModel.isBusy) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -53,21 +87,114 @@ class HomeScreen extends StatelessWidget {
       },
     );
 
-    if (confirmed == true && context.mounted) {
-      await viewModel.logout();
+    if (confirmed == true && mounted) {
+      await _authViewModel.logout();
     }
   }
 
-  // Edit the current user's profile
-  Future<void> _editProfile(
-      BuildContext context,
-      ) async {
-    if (viewModel.isBusy) return;
+  // Display current user account information
+  Future<void> _showProfile() async {
+    if (_authViewModel.isBusy) return;
+
+    final profile = _authViewModel.userProfile;
+
+    if (profile == null) return;
+
+    final editRequested = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Account Information'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Center(
+                child: CircleAvatar(
+                  radius: 38,
+                  backgroundColor: AppColors.primary,
+                  child: Icon(
+                    Icons.person_outline_rounded,
+                    size: 42,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              const Text(
+                'Full Name',
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+
+              Text(
+                profile.fullName,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              const Text(
+                'Email Address',
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+
+              Text(profile.email),
+
+              const SizedBox(height: 16),
+
+              const Text(
+                'Account Status: Signed in',
+                style: TextStyle(
+                  color: AppColors.success,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Close'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Edit Profile'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (editRequested == true && mounted) {
+      await _editProfile();
+    }
+  }
+
+  // Edit the user's full name
+  Future<void> _editProfile() async {
+    if (_authViewModel.isBusy) return;
+
+    final profile = _authViewModel.userProfile;
+
+    if (profile == null) return;
 
     final formKey = GlobalKey<FormState>();
 
-    final originalName =
-        viewModel.userProfile?.fullName ?? '';
+    final originalName = profile.fullName;
 
     String fullName = originalName;
 
@@ -76,35 +203,25 @@ class HomeScreen extends StatelessWidget {
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Edit Profile'),
-
           content: Form(
             key: formKey,
             child: TextFormField(
               initialValue: originalName,
-
-              maxLength:
-              AppConstants.maxFullNameLength,
-
+              maxLength: AppConstants.maxFullNameLength,
               keyboardType: TextInputType.name,
-
-              textCapitalization:
-              TextCapitalization.words,
-
+              textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Full Name',
                 prefixIcon: Icon(
-                  Icons.person_outline,
+                  Icons.person_outline_rounded,
                 ),
               ),
-
               validator: Validators.validateFullName,
-
               onChanged: (value) {
                 fullName = value;
               },
             ),
           ),
-
           actions: [
             TextButton(
               onPressed: () {
@@ -112,7 +229,6 @@ class HomeScreen extends StatelessWidget {
               },
               child: const Text('Cancel'),
             ),
-
             TextButton(
               onPressed: () {
                 if (formKey.currentState?.validate() ??
@@ -130,263 +246,657 @@ class HomeScreen extends StatelessWidget {
       },
     );
 
-    if (updatedName == null ||
-        !context.mounted ||
-        viewModel.isBusy) {
+    if (!mounted ||
+        updatedName == null ||
+        _authViewModel.isBusy ||
+        _authViewModel.userProfile?.uid != profile.uid) {
       return;
     }
 
-    if (updatedName == originalName) {
-      return;
-    }
+    if (updatedName == originalName) return;
 
-    final success = await viewModel.updateFullName(
+    final success = await _authViewModel.updateFullName(
       updatedName,
     );
 
-    if (success && context.mounted) {
+    if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Profile updated successfully.',
-          ),
+          content: Text('Profile updated successfully.'),
           backgroundColor: AppColors.success,
         ),
       );
     }
   }
 
+  // Display basic restaurant details
+  // A dedicated details screen will be added later
+  void _showRestaurantDetails(
+      RestaurantModel restaurant,
+      ) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(restaurant.name),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                restaurant.category,
+                style: const TextStyle(
+                  color: AppColors.primaryDark,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              Text(restaurant.description),
+
+              const SizedBox(height: 16),
+
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.location_on_outlined,
+                  color: AppColors.primary,
+                ),
+                title: const Text('Address'),
+                subtitle: Text(restaurant.address),
+              ),
+
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.star_rounded,
+                  color: AppColors.rating,
+                ),
+                title: Text(
+                  restaurant.formattedRating,
+                ),
+                subtitle: Text(
+                  '${restaurant.reviewCount} reviews',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // Display the welcome banner
+  Widget _buildWelcomeBanner() {
+    final name =
+        _authViewModel.userProfile?.fullName ?? 'User';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(
+              alpha: 0.20,
+            ),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.restaurant_menu_rounded,
+            size: 42,
+            color: AppColors.textPrimary,
+          ),
+
+          const SizedBox(height: 16),
+
+          Text(
+            'Hello, $name!',
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          const Text(
+            'Discover your next favourite restaurant.',
+            style: TextStyle(
+              fontSize: 28,
+              height: 1.2,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          const Text(
+            AppConstants.appTagline,
+            style: TextStyle(
+              fontSize: 15,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Display restaurant search input
+  Widget _buildSearchBar() {
+    return TextField(
+      controller: _searchController,
+
+      textInputAction: TextInputAction.search,
+
+      onChanged: _restaurantViewModel.setSearchQuery,
+
+      onSubmitted: (_) {
+        FocusScope.of(context).unfocus();
+      },
+
+      decoration: InputDecoration(
+        hintText: 'Search restaurants...',
+        prefixIcon: const Icon(
+          Icons.search_rounded,
+        ),
+        suffixIcon:
+        _restaurantViewModel.searchQuery.isNotEmpty
+            ? IconButton(
+          tooltip: 'Clear search',
+          onPressed: () {
+            _searchController.clear();
+
+            _restaurantViewModel
+                .setSearchQuery('');
+          },
+          icon: const Icon(
+            Icons.close_rounded,
+          ),
+        )
+            : null,
+      ),
+    );
+  }
+
+  // Display available restaurant categories
+  Widget _buildCategories() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: _restaurantViewModel.categories.map(
+              (category) {
+            final selected =
+                _restaurantViewModel.selectedCategory ==
+                    category;
+
+            return Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: ChoiceChip(
+                label: Text(category),
+                selected: selected,
+                showCheckmark: false,
+                selectedColor: AppColors.primary,
+                backgroundColor: AppColors.surface,
+                labelStyle: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: selected
+                      ? FontWeight.bold
+                      : FontWeight.normal,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                side: BorderSide(
+                  color: selected
+                      ? AppColors.primary
+                      : AppColors.border,
+                ),
+                onSelected: (_) {
+                  _restaurantViewModel.setCategory(
+                    category,
+                  );
+                },
+              ),
+            );
+          },
+        ).toList(),
+      ),
+    );
+  }
+
+  // Display section heading and refresh button
+  Widget _buildRestaurantHeading() {
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Discover Restaurants',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ),
+
+        IconButton(
+          tooltip: 'Refresh restaurants',
+          onPressed: _restaurantViewModel.isLoading
+              ? null
+              : () {
+            _restaurantViewModel.refreshRestaurants();
+          },
+          icon: const Icon(
+            Icons.refresh_rounded,
+            color: AppColors.primaryDark,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Display loading state
+  Widget _buildLoadingState() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 60),
+      child: Column(
+        children: [
+          CircularProgressIndicator(
+            color: AppColors.primary,
+          ),
+
+          SizedBox(height: 20),
+
+          Text(
+            'Loading restaurants...',
+            style: TextStyle(
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Display error state and retry button
+  Widget _buildErrorState() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 30),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.cloud_off_outlined,
+            size: 65,
+            color: AppColors.error,
+          ),
+
+          const SizedBox(height: 16),
+
+          const Text(
+            'Unable to Load Restaurants',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          ErrorMessage(
+            message: _restaurantViewModel.errorMessage,
+          ),
+
+          const SizedBox(height: 20),
+
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: 280,
+            ),
+            child: CustomButton(
+              text: 'Try Again',
+              icon: Icons.refresh_rounded,
+              onPressed: () {
+                _restaurantViewModel.refreshRestaurants();
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Display empty database or search results
+  Widget _buildEmptyState({
+    required bool noSearchResults,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 45),
+      child: Column(
+        children: [
+          Icon(
+            noSearchResults
+                ? Icons.search_off_rounded
+                : Icons.restaurant_menu_rounded,
+            size: 72,
+            color: AppColors.primary,
+          ),
+
+          const SizedBox(height: 18),
+
+          Text(
+            noSearchResults
+                ? 'No Restaurants Found'
+                : 'No Restaurants Available',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          Text(
+            noSearchResults
+                ? 'Try another search or food category.'
+                : 'New restaurants will appear here.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          if (noSearchResults)
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: 260,
+              ),
+              child: CustomButton(
+                text: 'Clear Filters',
+                icon: Icons.filter_alt_off_outlined,
+                onPressed: _clearFilters,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // Display a responsive restaurant card layout
+  Widget _buildRestaurantList() {
+    final restaurants =
+        _restaurantViewModel.filteredRestaurants;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const spacing = 20.0;
+
+        final int columns;
+
+        if (constraints.maxWidth >= 980) {
+          columns = 3;
+        } else if (constraints.maxWidth >= 640) {
+          columns = 2;
+        } else {
+          columns = 1;
+        }
+
+        final cardWidth =
+            (constraints.maxWidth -
+                (spacing * (columns - 1))) /
+                columns;
+
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: restaurants.map((restaurant) {
+            return SizedBox(
+              width: cardWidth,
+              child: RestaurantCard(
+                key: ValueKey(restaurant.id),
+                restaurant: restaurant,
+                onTap: () {
+                  _showRestaurantDetails(restaurant);
+                },
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  // Select the correct restaurant display state
+  Widget _buildRestaurantContent() {
+    if (_restaurantViewModel.isLoading) {
+      return _buildLoadingState();
+    }
+
+    if (_restaurantViewModel.hasError) {
+      return _buildErrorState();
+    }
+
+    if (_restaurantViewModel.isEmpty) {
+      return _buildEmptyState(
+        noSearchResults: false,
+      );
+    }
+
+    if (_restaurantViewModel.hasNoSearchResults) {
+      return _buildEmptyState(
+        noSearchResults: true,
+      );
+    }
+
+    return _buildRestaurantList();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: viewModel,
-
+      listenable: _authViewModel,
       builder: (context, child) {
-        final profile = viewModel.userProfile;
+        return ListenableBuilder(
+          listenable: _restaurantViewModel,
+          builder: (context, child) {
+            final restaurantCount =
+                _restaurantViewModel
+                    .filteredRestaurants.length;
 
-        return Scaffold(
-          backgroundColor: AppColors.background,
+            return Scaffold(
+              backgroundColor: AppColors.background,
 
-          appBar: AppBar(
-            title: const Text(AppConstants.appName),
+              appBar: AppBar(
+                automaticallyImplyLeading: false,
 
-            automaticallyImplyLeading: false,
-
-            actions: [
-              IconButton(
-                onPressed: viewModel.isBusy
-                    ? null
-                    : () {
-                  _confirmLogout(context);
-                },
-
-                tooltip: 'Sign out',
-
-                icon: const Icon(
-                  Icons.logout_rounded,
-                ),
-              ),
-
-              const SizedBox(width: 8),
-            ],
-          ),
-
-          body: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 500,
-                  ),
-
-                  child: Column(
-                    crossAxisAlignment:
-                    CrossAxisAlignment.stretch,
-
+                title: const Text.rich(
+                  TextSpan(
                     children: [
-                      const AppLogo(size: 90),
-
-                      const SizedBox(height: 32),
-
-                      // Welcome heading
-                      const Text(
-                        'Welcome to DineGo!',
-
-                        textAlign: TextAlign.center,
-
+                      TextSpan(
+                        text: 'Dine',
                         style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
                           color: AppColors.textPrimary,
                         ),
                       ),
-
-                      const SizedBox(height: 12),
-
-                      // Display the user's full name
-                      Text(
-                        profile?.fullName ?? 'User',
-
-                        textAlign: TextAlign.center,
-
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.primaryDark,
-                        ),
-                      ),
-
-                      const SizedBox(height: 24),
-
-                      // User account information
-                      Card(
-                        child: Padding(
-                          padding:
-                          const EdgeInsets.all(20),
-
-                          child: Column(
-                            crossAxisAlignment:
-                            CrossAxisAlignment.start,
-
-                            children: [
-                              const Text(
-                                'Account Information',
-
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight:
-                                  FontWeight.bold,
-                                ),
-                              ),
-
-                              const SizedBox(height: 20),
-
-                              // Full name
-                              ListTile(
-                                contentPadding:
-                                EdgeInsets.zero,
-
-                                leading: const Icon(
-                                  Icons.person_outline,
-                                  color: AppColors.primary,
-                                ),
-
-                                title:
-                                const Text('Full Name'),
-
-                                subtitle: Text(
-                                  profile?.fullName ?? '',
-                                ),
-                              ),
-
-                              const Divider(),
-
-                              // Email address
-                              ListTile(
-                                contentPadding:
-                                EdgeInsets.zero,
-
-                                leading: const Icon(
-                                  Icons.email_outlined,
-                                  color: AppColors.primary,
-                                ),
-
-                                title: const Text(
-                                  'Email Address',
-                                ),
-
-                                subtitle: Text(
-                                  profile?.email ?? '',
-                                ),
-                              ),
-
-                              const Divider(),
-
-                              // Account status
-                              const ListTile(
-                                contentPadding:
-                                EdgeInsets.zero,
-
-                                leading: Icon(
-                                  Icons.check_circle_outline,
-                                  color: AppColors.success,
-                                ),
-
-                                title: Text('Account Status'),
-
-                                subtitle: Text('Signed in'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 24),
-
-                      // Login success message
-                      const Text(
-                        'You have successfully signed '
-                            'in to your DineGo account.',
-
-                        textAlign: TextAlign.center,
-
+                      TextSpan(
+                        text: 'Go',
                         style: TextStyle(
-                          fontSize: 15,
-                          color: AppColors.success,
+                          color: AppColors.primary,
                         ),
-                      ),
-
-                      // Display authentication errors
-                      if (viewModel.errorMessage !=
-                          null) ...[
-                        const SizedBox(height: 16),
-
-                        ErrorMessage(
-                          message: viewModel.errorMessage,
-
-                          onDismiss: viewModel.clearError,
-                        ),
-                      ],
-
-                      const SizedBox(height: 24),
-
-                      // Edit profile button
-                      CustomButton(
-                        text: 'Edit Profile',
-
-                        icon: Icons.edit_outlined,
-
-                        onPressed: viewModel.isBusy
-                            ? null
-                            : () {
-                          _editProfile(context);
-                        },
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // Sign out button
-                      CustomButton(
-                        text: 'Sign Out',
-
-                        icon: Icons.logout_rounded,
-
-                        isLoading: viewModel.isBusy,
-
-                        onPressed: viewModel.isBusy
-                            ? null
-                            : () {
-                          _confirmLogout(context);
-                        },
                       ),
                     ],
                   ),
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                actions: [
+                  IconButton(
+                    tooltip: 'My Profile',
+                    onPressed: _authViewModel.isBusy
+                        ? null
+                        : _showProfile,
+                    icon: const Icon(
+                      Icons.account_circle_outlined,
+                      size: 27,
+                    ),
+                  ),
+
+                  IconButton(
+                    tooltip: 'Sign Out',
+                    onPressed: _authViewModel.isBusy
+                        ? null
+                        : _confirmLogout,
+                    icon: const Icon(
+                      Icons.logout_rounded,
+                    ),
+                  ),
+
+                  const SizedBox(width: 8),
+                ],
+              ),
+
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: 1200,
+                    ),
+
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior
+                          .onDrag,
+
+                      padding: const EdgeInsets.all(20),
+
+                      child: Column(
+                        crossAxisAlignment:
+                        CrossAxisAlignment.stretch,
+
+                        children: [
+                          _buildWelcomeBanner(),
+
+                          const SizedBox(height: 24),
+
+                          if (_authViewModel.isBusy) ...[
+                            const LinearProgressIndicator(),
+
+                            const SizedBox(height: 16),
+                          ],
+
+                          if (_authViewModel.errorMessage !=
+                              null) ...[
+                            ErrorMessage(
+                              message:
+                              _authViewModel.errorMessage,
+                              onDismiss:
+                              _authViewModel.clearError,
+                            ),
+
+                            const SizedBox(height: 16),
+                          ],
+
+                          _buildSearchBar(),
+
+                          const SizedBox(height: 24),
+
+                          const Text(
+                            'Categories',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          _buildCategories(),
+
+                          const SizedBox(height: 24),
+
+                          _buildRestaurantHeading(),
+
+                          if (!_restaurantViewModel.isLoading &&
+                              !_restaurantViewModel.hasError)
+                            Text(
+                              '$restaurantCount '
+                                  '${restaurantCount == 1
+                                  ? 'restaurant'
+                                  : 'restaurants'} found',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+
+                          if (_restaurantViewModel
+                              .hasActiveFilters)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: _clearFilters,
+                                icon: const Icon(
+                                  Icons.filter_alt_off_outlined,
+                                ),
+                                label: const Text(
+                                  'Clear Filters',
+                                ),
+                              ),
+                            ),
+
+                          const SizedBox(height: 16),
+
+                          _buildRestaurantContent(),
+
+                          const SizedBox(height: 32),
+
+                          const Text(
+                            'DineGo · Version '
+                                '${AppConstants.appVersion}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
