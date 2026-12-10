@@ -5,38 +5,48 @@ import 'package:dine_go/main.dart';
 import 'package:dine_go/views/splash/splash_screen.dart';
 
 void main() {
-  testWidgets('DineGo splash screen displays correctly',
-          (WidgetTester tester) async {
-        await tester.pumpWidget(const MyApp());
+  testWidgets(
+    'DineGo splash screen displays correctly',
 
-        // Verify splash screen
-        expect(find.byType(SplashScreen), findsOneWidget);
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MyApp(
+          home: SplashScreen(),
+        ),
+      );
 
-        // Verify application name
-        expect(
-          find.text('DineGo', findRichText: true),
-          findsOneWidget,
-        );
+      expect(
+        find.byType(SplashScreen),
+        findsOneWidget,
+      );
 
-        // Verify application tagline
-        expect(
-          find.text('Discover. Dine. Review.'),
-          findsOneWidget,
-        );
+      expect(
+        find.text(
+          'DineGo',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
 
-        // Verify application logo
-        expect(
-          find.byIcon(Icons.restaurant_menu_rounded),
-          findsOneWidget,
-        );
+      expect(
+        find.text('Discover. Dine. Review.'),
+        findsOneWidget,
+      );
 
-        // Verify loading indicator
-        expect(
-          find.byType(CircularProgressIndicator),
-          findsOneWidget,
-        );
+      expect(
+        find.byIcon(Icons.restaurant_menu_rounded),
+        findsOneWidget,
+      );
 
-        // Verify application version
-        expect(find.text('Version 1.0.0'), findsOneWidget);
-      });
+      expect(
+        find.byType(CircularProgressIndicator),
+        findsOneWidget,
+      );
+
+      expect(
+        find.text('Version 1.0.0'),
+        findsOneWidget,
+      );
+    },
+  );
 }
