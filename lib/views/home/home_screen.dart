@@ -9,6 +9,8 @@ import '../../viewmodels/restaurant_viewmodel.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/error_message.dart';
 import '../../widgets/restaurant_card.dart';
+import '../restaurants/restaurant_details_screen.dart';
+import '../restaurants/nearby_restaurants_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final AuthViewModel viewModel;
@@ -269,70 +271,28 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Display basic restaurant details
-  // A dedicated details screen will be added later
+  // Navigate to nearby restaurants screen
+  void _openNearbyRestaurants() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) =>
+        const NearbyRestaurantsScreen(),
+      ),
+    );
+  }
+
+  // Navigate to the restaurant details screen
   void _showRestaurantDetails(
       RestaurantModel restaurant,
       ) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(restaurant.name),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                restaurant.category,
-                style: const TextStyle(
-                  color: AppColors.primaryDark,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              Text(restaurant.description),
-
-              const SizedBox(height: 16),
-
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.location_on_outlined,
-                  color: AppColors.primary,
-                ),
-                title: const Text('Address'),
-                subtitle: Text(restaurant.address),
-              ),
-
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.star_rounded,
-                  color: AppColors.rating,
-                ),
-                title: Text(
-                  restaurant.formattedRating,
-                ),
-                subtitle: Text(
-                  '${restaurant.reviewCount} reviews',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => RestaurantDetailsScreen(
+          restaurant: restaurant,
+        ),
+      ),
     );
   }
 
@@ -440,6 +400,40 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // Display nearby restaurants navigation button
+  Widget _buildNearbyRestaurantsButton() {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        onPressed: _openNearbyRestaurants,
+
+        icon: const Icon(
+          Icons.near_me_rounded,
+        ),
+
+        label: const Text(
+          'Find Nearby Restaurants',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.primary,
+
+          foregroundColor: AppColors.textPrimary,
+
+          minimumSize: const Size(0, 52),
+
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+    );
+  }
+
   // Display available restaurant categories
   Widget _buildCategories() {
     return SingleChildScrollView(
@@ -459,20 +453,24 @@ class _HomeScreenState extends State<HomeScreen> {
                 showCheckmark: false,
                 selectedColor: AppColors.primary,
                 backgroundColor: AppColors.surface,
+
                 labelStyle: TextStyle(
                   color: AppColors.textPrimary,
                   fontWeight: selected
                       ? FontWeight.bold
                       : FontWeight.normal,
                 ),
+
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24),
                 ),
+
                 side: BorderSide(
                   color: selected
                       ? AppColors.primary
                       : AppColors.border,
                 ),
+
                 onSelected: (_) {
                   _restaurantViewModel.setCategory(
                     category,
@@ -506,7 +504,8 @@ class _HomeScreenState extends State<HomeScreen> {
           onPressed: _restaurantViewModel.isLoading
               ? null
               : () {
-            _restaurantViewModel.refreshRestaurants();
+            _restaurantViewModel
+                .refreshRestaurants();
           },
           icon: const Icon(
             Icons.refresh_rounded,
@@ -579,7 +578,8 @@ class _HomeScreenState extends State<HomeScreen> {
               text: 'Try Again',
               icon: Icons.refresh_rounded,
               onPressed: () {
-                _restaurantViewModel.refreshRestaurants();
+                _restaurantViewModel
+                    .refreshRestaurants();
               },
             ),
           ),
@@ -825,7 +825,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             const SizedBox(height: 16),
                           ],
 
+                          // Restaurant search bar
                           _buildSearchBar(),
+
+                          const SizedBox(height: 16),
+
+                          // Nearby restaurants button
+                          _buildNearbyRestaurantsButton(),
 
                           const SizedBox(height: 24),
 
