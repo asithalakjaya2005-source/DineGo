@@ -1,11 +1,18 @@
 rules_version = '2';
 
 service cloud.firestore {
+
   match /databases/{database}/documents {
 
     // Check whether the user is authenticated
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    // Check whether the user's email is verified
+    function isEmailVerified() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true;
     }
 
     // Check document ownership
@@ -22,8 +29,9 @@ service cloud.firestore {
              name.size() <= 50;
     }
 
-    // Validate user profile structure
+    // Validate user profile information
     function isValidUserProfile() {
+
       let data = request.resource.data;
 
       return data.keys().hasAll([
@@ -31,48 +39,61 @@ service cloud.firestore {
                'email',
                'createdAt'
              ]) &&
+
              data.keys().hasOnly([
                'fullName',
                'email',
                'createdAt'
              ]) &&
+
              isValidFullName(data.fullName) &&
+
              data.email is string &&
+
              data.email == request.auth.token.email &&
+
              data.createdAt is timestamp;
     }
 
     // User profile security
     match /users/{userId} {
 
+      // Allow users to retrieve only their own profile
       allow get: if isOwner(userId);
 
+      // Prevent access to the complete user collection
       allow list: if false;
 
+      // Allow profile creation during registration
       allow create: if isOwner(userId) &&
-                    isValidUserProfile() &&
-                    request.resource.data.createdAt
-                      == request.time;
+                       isValidUserProfile() &&
+                       request.resource.data.createdAt
+                         == request.time;
 
+      // Only verified users can update their full name
       allow update: if isOwner(userId) &&
-                    isValidUserProfile() &&
-                    request.resource.data
-                      .diff(resource.data)
-                      .affectedKeys()
-                      .hasOnly(['fullName']);
+                       isEmailVerified() &&
+                       isValidUserProfile() &&
+                       request.resource.data
+                         .diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['fullName']);
 
+      // Prevent client-side profile deletion
       allow delete: if false;
     }
 
-    // Restaurant data security
+    // Restaurant security
     match /restaurants/{restaurantId} {
 
-      allow read: if isSignedIn();
+      // Only verified users can access restaurants
+      allow read: if isEmailVerified();
 
+      // Prevent unauthorised restaurant modifications
       allow create, update, delete: if false;
     }
 
-    // Deny all other database operations
+    // Deny access to all other documents
     match /{document=**} {
       allow read, write: if false;
     }

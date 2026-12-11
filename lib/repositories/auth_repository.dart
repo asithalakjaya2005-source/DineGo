@@ -22,6 +22,18 @@ class AuthRepository {
   Stream<User?> get authStateChanges =>
       _authService.authStateChanges;
 
+  // Monitor user information changes
+  Stream<User?> get userChanges =>
+      _authService.userChanges;
+
+  // Check whether the current user's email is verified
+  bool get isEmailVerified =>
+      _authService.isEmailVerified;
+
+  // Get the currently authenticated user's email
+  String? get currentUserEmail =>
+      currentUser?.email;
+
   // Register a new user
   Future<UserModel> register({
     required String fullName,
@@ -49,12 +61,34 @@ class AuthRepository {
       email: firebaseUser.email ?? email.trim(),
     );
 
+    // Create the user's Firestore profile
     try {
       await _firestoreService.createUserProfile(user);
-      return user;
     } catch (error) {
       throw ProfileSetupException(error);
     }
+
+    // Set the display name for personalised emails
+    try {
+      await _authService.updateDisplayName(
+        fullName: fullName.trim(),
+      );
+    } on FirebaseAuthException {
+      // A display name update failure should not
+      // prevent email verification.
+    }
+
+    // Automatically send the verification email
+    try {
+      await _authService.sendEmailVerification();
+    } catch (error) {
+      throw EmailVerificationDeliveryException(
+        user: user,
+        cause: error,
+      );
+    }
+
+    return user;
   }
 
   // Login an existing user and retrieve the profile
@@ -91,6 +125,29 @@ class AuthRepository {
     );
   }
 
+  // Send or resend a verification email
+  Future<void> sendEmailVerification() async {
+    if (currentUser == null) {
+      throw StateError('User is not authenticated.');
+    }
+
+    await _authService.sendEmailVerification();
+  }
+
+  // Refresh and check the email verification status
+  Future<bool> checkEmailVerification() async {
+    if (currentUser == null) {
+      return false;
+    }
+
+    return await _authService.checkEmailVerification();
+  }
+
+  // Reload the authenticated user's information
+  Future<User?> reloadCurrentUser() async {
+    return await _authService.reloadCurrentUser();
+  }
+
   // Complete an incomplete user registration
   Future<UserModel> completeUserProfile({
     required String fullName,
@@ -120,6 +177,14 @@ class AuthRepository {
 
     await _firestoreService.createUserProfile(profile);
 
+    try {
+      await _authService.updateDisplayName(
+        fullName: fullName.trim(),
+      );
+    } on FirebaseAuthException {
+      // The Firestore profile has already been created.
+    }
+
     return profile;
   }
 
@@ -144,6 +209,16 @@ class AuthRepository {
       uid: user.uid,
       fullName: fullName.trim(),
     );
+
+    // Keep the Firebase Authentication display name
+    // consistent with the Firestore profile
+    try {
+      await _authService.updateDisplayName(
+        fullName: fullName.trim(),
+      );
+    } on FirebaseAuthException {
+      // The Firestore profile update remains successful.
+    }
   }
 
   // Send a password reset email
@@ -179,5 +254,24 @@ class ProfileSetupException implements Exception {
   String toString() {
     return 'Account created, but profile setup failed. '
         'Please complete your profile again.';
+  }
+}
+
+// Handle verification email delivery failures
+class EmailVerificationDeliveryException
+    implements Exception {
+  final UserModel user;
+  final Object cause;
+
+  const EmailVerificationDeliveryException({
+    required this.user,
+    required this.cause,
+  });
+
+  @override
+  String toString() {
+    return 'Account created successfully, but the '
+        'verification email could not be sent. '
+        'Please request a new verification email.';
   }
 }

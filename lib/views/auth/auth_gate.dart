@@ -12,6 +12,7 @@ import 'login_screen.dart';
 import 'register_screen.dart';
 import 'forgot_password_screen.dart';
 import 'complete_profile_screen.dart';
+import 'email_verification_screen.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -44,24 +45,36 @@ class _AuthGateState extends State<AuthGate> {
 
       builder: (context, child) {
         switch (_viewModel.status) {
+
+        // Check the current authentication session
           case AuthStatus.checking:
             return const SplashScreen();
 
+        // Display login and registration screens
           case AuthStatus.signedOut:
             return _SignedOutFlow(
               viewModel: _viewModel,
             );
 
+        // Require email verification before access
+          case AuthStatus.emailVerificationRequired:
+            return EmailVerificationScreen(
+              viewModel: _viewModel,
+            );
+
+        // Allow verified users to access the home screen
           case AuthStatus.signedIn:
             return HomeScreen(
               viewModel: _viewModel,
             );
 
+        // Complete a missing user profile
           case AuthStatus.profileIncomplete:
             return CompleteProfileScreen(
               viewModel: _viewModel,
             );
 
+        // Display authentication session errors
           case AuthStatus.sessionError:
             return _SessionErrorScreen(
               viewModel: _viewModel,
@@ -111,6 +124,7 @@ class _SignedOutFlowState
     Widget screen;
 
     switch (_currentPage) {
+
       case _AuthPage.login:
         screen = LoginScreen(
           viewModel: widget.viewModel,
@@ -242,7 +256,8 @@ class _SessionErrorScreen extends StatelessWidget {
                     onPressed: viewModel.isBusy
                         ? null
                         : () async {
-                      await viewModel.refreshSession();
+                      await viewModel
+                          .refreshSession();
                     },
                   ),
 
