@@ -55,6 +55,29 @@ service cloud.firestore {
              data.createdAt is timestamp;
     }
 
+    // Validate full name updates
+    function isValidNameUpdate() {
+      return request.resource.data
+               .diff(resource.data)
+               .affectedKeys()
+               .hasOnly(['fullName']);
+    }
+
+    // Allow only the verified Firebase email
+    function isValidEmailUpdate() {
+
+      return request.resource.data
+               .diff(resource.data)
+               .affectedKeys()
+               .hasOnly(['email']) &&
+
+             request.resource.data.email
+               != resource.data.email &&
+
+             request.resource.data.email
+               == request.auth.token.email;
+    }
+
     // User profile security
     match /users/{userId} {
 
@@ -70,14 +93,15 @@ service cloud.firestore {
                        request.resource.data.createdAt
                          == request.time;
 
-      // Only verified users can update their full name
+      // Allow verified users to update their own
+      // full name or synchronise their verified email
       allow update: if isOwner(userId) &&
                        isEmailVerified() &&
                        isValidUserProfile() &&
-                       request.resource.data
-                         .diff(resource.data)
-                         .affectedKeys()
-                         .hasOnly(['fullName']);
+                       (
+                         isValidNameUpdate() ||
+                         isValidEmailUpdate()
+                       );
 
       // Prevent client-side profile deletion
       allow delete: if false;

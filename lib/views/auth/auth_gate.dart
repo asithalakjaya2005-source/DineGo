@@ -58,6 +58,26 @@ class _AuthGateState extends State<AuthGate> {
 
         // Require email verification before access
           case AuthStatus.emailVerificationRequired:
+
+          // Return to registration with existing details
+            if (_viewModel.isEditingRegistration) {
+              return RegisterScreen(
+                key: const ValueKey(
+                  'registration_correction',
+                ),
+
+                viewModel: _viewModel,
+
+                isCorrection: true,
+
+                onLogin: () {
+                  _viewModel
+                      .closeRegistrationCorrection();
+                },
+              );
+            }
+
+            // Display email verification screen
             return EmailVerificationScreen(
               viewModel: _viewModel,
             );
@@ -109,6 +129,7 @@ class _SignedOutFlowState
     extends State<_SignedOutFlow> {
   _AuthPage _currentPage = _AuthPage.login;
 
+  // Navigate between signed-out screens
   void _navigateTo(_AuthPage page) {
     if (widget.viewModel.isBusy) return;
 
@@ -125,6 +146,7 @@ class _SignedOutFlowState
 
     switch (_currentPage) {
 
+    // Login screen
       case _AuthPage.login:
         screen = LoginScreen(
           viewModel: widget.viewModel,
@@ -138,15 +160,23 @@ class _SignedOutFlowState
           },
         );
 
+    // Normal registration screen
       case _AuthPage.register:
         screen = RegisterScreen(
+          key: const ValueKey(
+            'new_registration',
+          ),
+
           viewModel: widget.viewModel,
+
+          isCorrection: false,
 
           onLogin: () {
             _navigateTo(_AuthPage.login);
           },
         );
 
+    // Password reset screen
       case _AuthPage.forgotPassword:
         screen = ForgotPasswordScreen(
           viewModel: widget.viewModel,
@@ -157,6 +187,7 @@ class _SignedOutFlowState
         );
     }
 
+    // Handle Android back navigation
     return PopScope<Object?>(
       canPop: _currentPage == _AuthPage.login &&
           !widget.viewModel.isBusy,

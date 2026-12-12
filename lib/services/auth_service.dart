@@ -136,6 +136,83 @@ class AuthService {
         currentUser.emailVerified;
   }
 
+  // Request verification before changing the email address
+  Future<void> changeEmail({
+    required String newEmail,
+  }) async {
+    final user = await reloadCurrentUser();
+
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-signed-in',
+        message: 'Please sign in again.',
+      );
+    }
+
+    // Only allow email correction for unverified accounts
+    if (user.emailVerified) {
+      throw FirebaseAuthException(
+        code: 'email-already-verified',
+        message: 'Your email is already verified.',
+      );
+    }
+
+    final email = newEmail.trim();
+
+    // Validate the new email address
+    if (email.isEmpty ||
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+            .hasMatch(email)) {
+      throw FirebaseAuthException(
+        code: 'invalid-email',
+        message: 'Please enter a valid email address.',
+      );
+    }
+
+    // Prevent changing to the same email address
+    if (email.toLowerCase() ==
+        user.email?.toLowerCase()) {
+      throw FirebaseAuthException(
+        code: 'same-email',
+        message: 'Please enter a different email address.',
+      );
+    }
+
+    // Send a verification link to the new email address
+    // Firebase updates the email after verification
+    await user.verifyBeforeUpdateEmail(email);
+  }
+
+  // Re-authenticate the user when required by Firebase
+  Future<void> reauthenticate({
+    required String password,
+  }) async {
+    final user = _auth.currentUser;
+
+    if (user == null || user.email == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-signed-in',
+        message: 'Please sign in again.',
+      );
+    }
+
+    if (password.isEmpty) {
+      throw FirebaseAuthException(
+        code: 'missing-password',
+        message: 'Please enter your password.',
+      );
+    }
+
+    final credential = EmailAuthProvider.credential(
+      email: user.email!,
+      password: password,
+    );
+
+    await user.reauthenticateWithCredential(
+      credential,
+    );
+  }
+
   // Send password reset email
   Future<void> resetPassword({
     required String email,

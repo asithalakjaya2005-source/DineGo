@@ -120,15 +120,39 @@ class AuthRepository {
       return null;
     }
 
-    return await _firestoreService.getUserProfile(
+    final profile =
+    await _firestoreService.getUserProfile(
       user.uid,
     );
+
+    if (currentUser?.uid != user.uid) {
+      throw StateError(
+        'Authentication session has changed.',
+      );
+    }
+
+    if (profile == null) {
+      return null;
+    }
+
+    final firebaseUser = currentUser;
+
+    if (firebaseUser != null &&
+        firebaseUser.emailVerified &&
+        firebaseUser.email != null &&
+        profile.email != firebaseUser.email) {
+      return await synchroniseVerifiedEmail();
+    }
+
+    return profile;
   }
 
   // Send or resend a verification email
   Future<void> sendEmailVerification() async {
     if (currentUser == null) {
-      throw StateError('User is not authenticated.');
+      throw StateError(
+        'User is not authenticated.',
+      );
     }
 
     await _authService.sendEmailVerification();
@@ -148,6 +172,133 @@ class AuthRepository {
     return await _authService.reloadCurrentUser();
   }
 
+  // Request verification for a corrected email address
+  Future<void> changeEmail({
+    required String newEmail,
+    String? password,
+  }) async {
+    final user = currentUser;
+
+    if (user == null) {
+      throw StateError(
+        'User is not authenticated.',
+      );
+    }
+
+    final email = newEmail.trim();
+
+    if (email.isEmpty ||
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+            .hasMatch(email)) {
+      throw ArgumentError(
+        'Please enter a valid email address.',
+      );
+    }
+
+    if (email.toLowerCase() ==
+        user.email?.toLowerCase()) {
+      throw ArgumentError(
+        'Please enter a different email address.',
+      );
+    }
+
+    try {
+      await _authService.changeEmail(
+        newEmail: email,
+      );
+    } on FirebaseAuthException catch (error) {
+      if (error.code != 'requires-recent-login' ||
+          password == null ||
+          password.isEmpty) {
+        rethrow;
+      }
+
+      if (currentUser?.uid != user.uid) {
+        throw StateError(
+          'Authentication session has changed.',
+        );
+      }
+
+      // Re-authenticate only when required
+      await _authService.reauthenticate(
+        password: password,
+      );
+
+      if (currentUser?.uid != user.uid) {
+        throw StateError(
+          'Authentication session has changed.',
+        );
+      }
+
+      await _authService.changeEmail(
+        newEmail: email,
+      );
+    }
+  }
+
+  // Synchronise the verified Firebase email with Firestore
+  Future<UserModel?> synchroniseVerifiedEmail() async {
+    final originalUser = currentUser;
+
+    if (originalUser == null) {
+      throw StateError(
+        'User is not authenticated.',
+      );
+    }
+
+    final verified =
+    await _authService.checkEmailVerification();
+
+    final user = currentUser;
+
+    if (user == null ||
+        user.uid != originalUser.uid) {
+      throw StateError(
+        'Authentication session has changed.',
+      );
+    }
+
+    if (!verified ||
+        !user.emailVerified ||
+        user.email == null) {
+      throw StateError(
+        'Email verification is required.',
+      );
+    }
+
+    final uid = user.uid;
+    final verifiedEmail = user.email!;
+
+    final profile =
+    await _firestoreService.getUserProfile(uid);
+
+    if (currentUser?.uid != uid) {
+      throw StateError(
+        'Authentication session has changed.',
+      );
+    }
+
+    if (profile == null) {
+      return null;
+    }
+
+    // Update only when the verified email has changed
+    if (profile.email != verifiedEmail) {
+      await _firestoreService.updateUserEmail(
+        uid: uid,
+        email: verifiedEmail,
+      );
+    }
+
+    if (currentUser?.uid != uid) {
+      throw StateError(
+        'Authentication session has changed.',
+      );
+    }
+
+    return await _firestoreService.getUserProfile(uid);
+  }
+
   // Complete an incomplete user registration
   Future<UserModel> completeUserProfile({
     required String fullName,
@@ -155,15 +306,19 @@ class AuthRepository {
     final user = currentUser;
 
     if (user == null || user.email == null) {
-      throw StateError('User is not authenticated.');
+      throw StateError(
+        'User is not authenticated.',
+      );
     }
 
     if (fullName.trim().isEmpty) {
-      throw ArgumentError('Full name is required.');
+      throw ArgumentError(
+        'Full name is required.',
+      );
     }
 
     final existingProfile =
-    await _firestoreService.getUserProfile(user.uid);
+    await getCurrentUserProfile();
 
     if (existingProfile != null) {
       return existingProfile;
@@ -175,7 +330,9 @@ class AuthRepository {
       email: user.email!,
     );
 
-    await _firestoreService.createUserProfile(profile);
+    await _firestoreService.createUserProfile(
+      profile,
+    );
 
     try {
       await _authService.updateDisplayName(
@@ -198,11 +355,15 @@ class AuthRepository {
     final user = currentUser;
 
     if (user == null) {
-      throw StateError('User is not authenticated.');
+      throw StateError(
+        'User is not authenticated.',
+      );
     }
 
     if (fullName.trim().isEmpty) {
-      throw ArgumentError('Full name is required.');
+      throw ArgumentError(
+        'Full name is required.',
+      );
     }
 
     await _firestoreService.updateUserProfile(

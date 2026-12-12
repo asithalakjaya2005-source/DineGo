@@ -15,7 +15,9 @@ class FirestoreService {
 
   // Create a new user profile
   Future<void> createUserProfile(UserModel user) async {
-    await _users.doc(user.uid).set(user.toCreateMap());
+    await _users.doc(user.uid).set(
+      user.toCreateMap(),
+    );
   }
 
   // Retrieve a user profile using Firebase UID
@@ -47,6 +49,33 @@ class FirestoreService {
   }) async {
     await _users.doc(uid).update({
       'fullName': fullName.trim(),
+    });
+  }
+
+  // Synchronise the verified email with the user profile
+  Future<void> updateUserEmail({
+    required String uid,
+    required String email,
+  }) async {
+    final trimmedUid = uid.trim();
+    final trimmedEmail = email.trim();
+
+    if (trimmedUid.isEmpty) {
+      throw ArgumentError(
+        'User ID is required.',
+      );
+    }
+
+    if (trimmedEmail.isEmpty ||
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+            .hasMatch(trimmedEmail)) {
+      throw ArgumentError(
+        'A valid email address is required.',
+      );
+    }
+
+    await _users.doc(trimmedUid).update({
+      'email': trimmedEmail,
     });
   }
 }

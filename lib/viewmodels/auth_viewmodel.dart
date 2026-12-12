@@ -33,6 +33,14 @@ class AuthViewModel extends ChangeNotifier {
 
   int _sessionVersion = 0;
 
+  // Registration correction information
+  bool _isEditingRegistration = false;
+  String? _registrationFullName;
+  String? _pendingVerificationEmail;
+  String? _pendingEmailUserId;
+
+  bool _requiresRecentLogin = false;
+
   // Email verification resend cooldown
   static const int resendCooldownDuration = 60;
 
@@ -92,6 +100,37 @@ class AuthViewModel extends ChangeNotifier {
   String? get currentUserEmail =>
       _repository.currentUserEmail;
 
+  // Registration correction getters
+  bool get isEditingRegistration =>
+      _isEditingRegistration &&
+          requiresEmailVerification;
+
+  String get registrationFullName =>
+      _registrationFullName ??
+          _repository.currentUser?.displayName ??
+          '';
+
+  String? get pendingVerificationEmail {
+    if (_pendingEmailUserId !=
+        _repository.currentUser?.uid) {
+      return null;
+    }
+
+    return _pendingVerificationEmail;
+  }
+
+  String? get verificationEmail =>
+      pendingVerificationEmail ?? currentUserEmail;
+
+  String get registrationEmail =>
+      verificationEmail ?? '';
+
+  bool get hasPendingEmailChange =>
+      pendingVerificationEmail != null;
+
+  bool get requiresRecentLogin =>
+      _requiresRecentLogin;
+
   // Get the remaining resend cooldown time
   int get resendCooldownSeconds {
     final availableAt = _resendAvailableAt;
@@ -119,6 +158,16 @@ class AuthViewModel extends ChangeNotifier {
           !_isDisposed &&
           requiresEmailVerification &&
           resendCooldownSeconds == 0;
+
+  // Compare email addresses
+  bool _sameEmail(String? first, String? second) {
+    if (first == null || second == null) {
+      return false;
+    }
+
+    return first.trim().toLowerCase() ==
+        second.trim().toLowerCase();
+  }
 
   // Notify active listeners safely
   void _notify() {
@@ -166,12 +215,21 @@ class AuthViewModel extends ChangeNotifier {
     _notify();
   }
 
-  // Clear the resend timer and cooldown information
+  // Clear resend cooldown information
   void _clearResendCooldown() {
     _resendTimer?.cancel();
     _resendTimer = null;
     _resendAvailableAt = null;
     _cooldownUserId = null;
+  }
+
+  // Clear temporary registration correction information
+  void _clearRegistrationCorrection() {
+    _isEditingRegistration = false;
+    _registrationFullName = null;
+    _pendingVerificationEmail = null;
+    _pendingEmailUserId = null;
+    _requiresRecentLogin = false;
   }
 
   // Check the current authentication session
@@ -194,6 +252,7 @@ class AuthViewModel extends ChangeNotifier {
       // No authenticated user
       if (firebaseUser == null) {
         _clearResendCooldown();
+        _clearRegistrationCorrection();
 
         _userProfile = null;
         _status = AuthStatus.signedOut;
@@ -202,10 +261,15 @@ class AuthViewModel extends ChangeNotifier {
         return;
       }
 
-      // Clear cooldown information from another account
+      // Clear information belonging to another account
       if (_cooldownUserId != null &&
           _cooldownUserId != firebaseUser.uid) {
         _clearResendCooldown();
+      }
+
+      if (_pendingEmailUserId != null &&
+          _pendingEmailUserId != firebaseUser.uid) {
+        _clearRegistrationCorrection();
       }
 
       try {
@@ -223,9 +287,21 @@ class AuthViewModel extends ChangeNotifier {
           continue;
         }
 
-        // Prevent unverified users from accessing
-        // protected application features
-        if (!emailVerified) {
+        final latestUser = _repository.currentUser;
+
+        final pendingEmail = pendingVerificationEmail;
+
+        // During email correction, require the new email
+        // to be verified before allowing home access
+        final pendingEmailVerified =
+            pendingEmail == null ||
+                _sameEmail(
+                  latestUser?.email,
+                  pendingEmail,
+                );
+
+        if (!emailVerified ||
+            !pendingEmailVerified) {
           _userProfile = null;
 
           _status =
@@ -237,8 +313,10 @@ class AuthViewModel extends ChangeNotifier {
 
         // Email verification is complete
         _clearResendCooldown();
+        _clearRegistrationCorrection();
 
         // Retrieve the verified user's profile
+        // and synchronise the verified email
         final profile =
         await _repository.getCurrentUserProfile();
 
@@ -303,6 +381,7 @@ class AuthViewModel extends ChangeNotifier {
 
     _isBusy = true;
     _errorMessage = null;
+    _requiresRecentLogin = false;
 
     _notify();
 
@@ -326,6 +405,46 @@ class AuthViewModel extends ChangeNotifier {
         'Your account was created, but profile '
             'setup could not be completed. '
             'Please continue the account setup.';
+      }
+    } on FirebaseAuthException catch (error) {
+      if (!_isDisposed) {
+        switch (error.code) {
+          case 'requires-recent-login':
+            _requiresRecentLogin = true;
+
+            _errorMessage =
+            'Please enter your password to '
+                'confirm your identity.';
+            break;
+
+          case 'email-already-in-use':
+            _errorMessage =
+            'This email address is already '
+                'registered. Please use another email.';
+            break;
+
+          case 'same-email':
+            _errorMessage =
+            'Please enter a different email address.';
+            break;
+
+          case 'email-already-verified':
+            _errorMessage =
+            'The current email has already been '
+                'verified. Please check your '
+                'verification status or sign in again.';
+            break;
+
+          case 'user-not-signed-in':
+            _errorMessage =
+            'Your session has ended. '
+                'Please sign in again.';
+            break;
+
+          default:
+            _errorMessage =
+                AuthErrorHandler.getErrorMessage(error);
+        }
       }
     } catch (error) {
       if (!_isDisposed) {
@@ -367,6 +486,10 @@ class AuthViewModel extends ChangeNotifier {
 
     return _runOperation(
           () async {
+        _clearRegistrationCorrection();
+
+        _registrationFullName = fullName.trim();
+
         await _repository.register(
           fullName: fullName,
           email: email,
@@ -393,10 +516,143 @@ class AuthViewModel extends ChangeNotifier {
 
     return _runOperation(
           () async {
+        _clearRegistrationCorrection();
+
         await _repository.login(
           email: email,
           password: password,
         );
+      },
+      validationError: validationError,
+    );
+  }
+
+  // Open the registration correction screen
+  Future<bool> openRegistrationCorrection() async {
+    if (_isBusy ||
+        _isDisposed ||
+        !requiresEmailVerification) {
+      return false;
+    }
+
+    final success = await _runOperation(
+          () async {
+        final user = _repository.currentUser;
+
+        if (user == null) {
+          throw StateError(
+            'User is not authenticated.',
+          );
+        }
+
+        final profile =
+        await _repository.getCurrentUserProfile();
+
+        if (_isDisposed) return;
+
+        if (_repository.currentUser?.uid != user.uid) {
+          throw StateError(
+            'Authentication session has changed.',
+          );
+        }
+
+        _registrationFullName =
+            profile?.fullName ??
+                _registrationFullName ??
+                user.displayName ??
+                '';
+
+        _isEditingRegistration = true;
+      },
+    );
+
+    return success && isEditingRegistration;
+  }
+
+  // Return to the email verification screen
+  void closeRegistrationCorrection() {
+    if (_isBusy || _isDisposed) return;
+
+    _isEditingRegistration = false;
+    _requiresRecentLogin = false;
+    _errorMessage = null;
+
+    _notify();
+  }
+
+  // Change the registration email address
+  Future<bool> changeRegistrationEmail({
+    required String newEmail,
+    String? password,
+  }) {
+    if (_isBusy ||
+        _isDisposed ||
+        !isEditingRegistration) {
+      return Future.value(false);
+    }
+
+    final email = newEmail.trim();
+
+    String? validationError =
+    Validators.validateEmail(email);
+
+    if (validationError == null &&
+        _sameEmail(email, currentUserEmail)) {
+      validationError =
+      'Please enter a different email address.';
+    }
+
+    if (validationError == null &&
+        _sameEmail(
+          email,
+          pendingVerificationEmail,
+        )) {
+      validationError =
+      'A verification link has already been '
+          'requested for this email address. '
+          'Please return to the verification screen.';
+    }
+
+    if (validationError == null &&
+        hasPendingEmailChange &&
+        resendCooldownSeconds > 0) {
+      validationError =
+      'Please wait $resendCooldownSeconds '
+          'seconds before requesting another email.';
+    }
+
+    return _runOperation(
+          () async {
+        final user = _repository.currentUser;
+
+        if (user == null) {
+          throw StateError(
+            'User is not authenticated.',
+          );
+        }
+
+        await _repository.changeEmail(
+          newEmail: email,
+          password: password,
+        );
+
+        if (_isDisposed) return;
+
+        if (_repository.currentUser?.uid != user.uid) {
+          throw StateError(
+            'Authentication session has changed.',
+          );
+        }
+
+        // Remember the requested email temporarily
+        // without changing the Firestore profile
+        _pendingVerificationEmail = email;
+        _pendingEmailUserId = user.uid;
+
+        _isEditingRegistration = false;
+        _requiresRecentLogin = false;
+
+        _startResendCooldown();
       },
       validationError: validationError,
     );
@@ -427,10 +683,17 @@ class AuthViewModel extends ChangeNotifier {
 
     if (_status ==
         AuthStatus.emailVerificationRequired) {
-      _errorMessage =
-      'Your email is not verified yet. '
-          'Please open your email and click '
-          'the verification link.';
+      if (hasPendingEmailChange) {
+        _errorMessage =
+        'Your new email address is not verified '
+            'yet. Please open the verification link '
+            'sent to $verificationEmail.';
+      } else {
+        _errorMessage =
+        'Your email is not verified yet. '
+            'Please open your email and click '
+            'the verification link.';
+      }
 
       _notify();
     }
@@ -439,7 +702,9 @@ class AuthViewModel extends ChangeNotifier {
   }
 
   // Resend the email verification link
-  Future<bool> resendVerificationEmail() {
+  Future<bool> resendVerificationEmail({
+    String? password,
+  }) {
     if (_isBusy || _isDisposed) {
       return Future.value(false);
     }
@@ -460,7 +725,33 @@ class AuthViewModel extends ChangeNotifier {
 
     return _runOperation(
           () async {
-        await _repository.sendEmailVerification();
+        final pendingEmail =
+            pendingVerificationEmail;
+
+        if (pendingEmail != null) {
+          // Check whether the corrected email has
+          // already been verified
+          await _repository.reloadCurrentUser();
+
+          if (_isDisposed) return;
+
+          if (_sameEmail(
+            currentUserEmail,
+            pendingEmail,
+          ) &&
+              _repository.isEmailVerified) {
+            return;
+          }
+
+          // Resend the email change verification link
+          await _repository.changeEmail(
+            newEmail: pendingEmail,
+            password: password,
+          );
+        } else {
+          // Resend the original verification link
+          await _repository.sendEmailVerification();
+        }
 
         if (!_isDisposed) {
           _startResendCooldown();
@@ -531,6 +822,7 @@ class AuthViewModel extends ChangeNotifier {
         await _repository.logout();
 
         _clearResendCooldown();
+        _clearRegistrationCorrection();
       },
     );
   }
@@ -540,6 +832,7 @@ class AuthViewModel extends ChangeNotifier {
     if (_isDisposed) return;
 
     _errorMessage = null;
+    _requiresRecentLogin = false;
 
     _notify();
   }
@@ -552,6 +845,7 @@ class AuthViewModel extends ChangeNotifier {
     _sessionVersion++;
 
     _clearResendCooldown();
+    _clearRegistrationCorrection();
 
     unawaited(
       _authSubscription.cancel(),

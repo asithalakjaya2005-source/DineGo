@@ -21,29 +21,95 @@ class _EmailVerificationScreenState
   AuthViewModel get viewModel => widget.viewModel;
 
   bool _isLogoutDialogOpen = false;
+  bool _isPasswordDialogOpen = false;
+
+  // Return to the registration correction screen
+  Future<void> _openRegistrationCorrection() async {
+    if (!mounted ||
+        viewModel.isBusy ||
+        _isLogoutDialogOpen ||
+        _isPasswordDialogOpen) {
+      return;
+    }
+
+    await viewModel.openRegistrationCorrection();
+  }
 
   // Check the current email verification status
-  Future<void> _checkVerification(
+  Future<void> _checkVerification() async {
+    if (viewModel.isBusy) return;
+
+    await viewModel.checkEmailVerification();
+  }
+
+  // Request the current password when required
+  Future<String?> _requestPassword(
       BuildContext context,
       ) async {
-    await viewModel.checkEmailVerification();
+    if (!mounted ||
+        !context.mounted ||
+        _isPasswordDialogOpen) {
+      return null;
+    }
+
+    _isPasswordDialogOpen = true;
+
+    try {
+      return await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return const _PasswordConfirmationDialog();
+        },
+      );
+    } finally {
+      _isPasswordDialogOpen = false;
+    }
   }
 
   // Resend the verification email
   Future<void> _resendEmail(
       BuildContext context,
       ) async {
-    final success =
+    if (!viewModel.canResendVerificationEmail ||
+        _isPasswordDialogOpen ||
+        _isLogoutDialogOpen) {
+      return;
+    }
+
+    bool success =
     await viewModel.resendVerificationEmail();
 
-    if (!context.mounted) return;
+    if (!mounted || !context.mounted) return;
+
+    // Request password if recent login is required
+    if (!success &&
+        viewModel.requiresRecentLogin &&
+        viewModel.requiresEmailVerification) {
+      final password =
+      await _requestPassword(context);
+
+      if (!mounted || !context.mounted) return;
+
+      if (password == null || password.isEmpty) {
+        return;
+      }
+
+      success =
+      await viewModel.resendVerificationEmail(
+        password: password,
+      );
+    }
+
+    if (!mounted || !context.mounted) return;
 
     if (success &&
         viewModel.requiresEmailVerification) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Verification email sent successfully.',
+            'Verification email sent to '
+                '${viewModel.verificationEmail ?? 'your email address'}.',
           ),
           backgroundColor: AppColors.success,
         ),
@@ -58,7 +124,8 @@ class _EmailVerificationScreenState
     if (!mounted ||
         !context.mounted ||
         viewModel.isBusy ||
-        _isLogoutDialogOpen) {
+        _isLogoutDialogOpen ||
+        _isPasswordDialogOpen) {
       return;
     }
 
@@ -67,15 +134,16 @@ class _EmailVerificationScreenState
     try {
       final confirmed = await showDialog<bool>(
         context: context,
+
         builder: (dialogContext) {
           return AlertDialog(
-            title: const Text('Back to Login'),
+            title: const Text('Sign Out'),
 
             content: const Text(
-              'Are you sure you want to return to '
-                  'the login screen? Your account will '
-                  'not be deleted. You can verify your '
-                  'email and sign in again later.',
+              'Are you sure you want to sign out? '
+                  'Your account will not be deleted. '
+                  'You can continue your email '
+                  'verification after signing in again.',
             ),
 
             actions: [
@@ -116,24 +184,22 @@ class _EmailVerificationScreenState
     }
   }
 
-  // Display the back to login button
-  Widget _buildBackToLoginButton(
-      BuildContext context,
-      ) {
+  // Display the back to registration button
+  Widget _buildBackToRegistrationButton() {
     return Align(
       alignment: Alignment.centerLeft,
 
       child: TextButton.icon(
         onPressed: viewModel.isBusy
             ? null
-            : () => _confirmLogout(context),
+            : _openRegistrationCorrection,
 
         icon: const Icon(
           Icons.arrow_back_rounded,
         ),
 
         label: const Text(
-          'Back to Login',
+          'Back to Create Account',
 
           style: TextStyle(
             fontSize: 15,
@@ -202,7 +268,7 @@ class _EmailVerificationScreenState
     );
   }
 
-  // Display the registered email address
+  // Display the email address awaiting verification
   Widget _buildEmailAddress() {
     return Container(
       width: double.infinity,
@@ -234,7 +300,7 @@ class _EmailVerificationScreenState
 
           Expanded(
             child: SelectableText(
-              viewModel.currentUserEmail ??
+              viewModel.verificationEmail ??
                   'Email address unavailable',
 
               textAlign: TextAlign.center,
@@ -244,6 +310,87 @@ class _EmailVerificationScreenState
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Display the pending email change information
+  Widget _buildPendingEmailNotice() {
+    if (!viewModel.hasPendingEmailChange) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      width: double.infinity,
+
+      margin: const EdgeInsets.only(top: 16),
+
+      padding: const EdgeInsets.all(14),
+
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(
+          alpha: 0.10,
+        ),
+
+        borderRadius: BorderRadius.circular(12),
+
+        border: Border.all(
+          color: AppColors.warning.withValues(
+            alpha: 0.30,
+          ),
+        ),
+      ),
+
+      child: const Row(
+        crossAxisAlignment:
+        CrossAxisAlignment.start,
+
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            color: AppColors.warning,
+            size: 23,
+          ),
+
+          SizedBox(width: 10),
+
+          Expanded(
+            child: Column(
+              crossAxisAlignment:
+              CrossAxisAlignment.start,
+
+              children: [
+                Text(
+                  'Email Change Pending',
+
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+
+                SizedBox(height: 8),
+
+                Text(
+                  'Your account email will be updated '
+                      'after you verify the new email '
+                      'address. Your full name and existing '
+                      'password will remain unchanged. '
+                      'If you are asked to sign in again '
+                      'after verification, use your new '
+                      'email address.',
+
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -320,9 +467,7 @@ class _EmailVerificationScreenState
   }
 
   // Display the verification confirmation button
-  Widget _buildVerifyButton(
-      BuildContext context,
-      ) {
+  Widget _buildVerifyButton() {
     return SizedBox(
       width: double.infinity,
       height: 54,
@@ -330,7 +475,7 @@ class _EmailVerificationScreenState
       child: ElevatedButton.icon(
         onPressed: viewModel.isBusy
             ? null
-            : () => _checkVerification(context),
+            : _checkVerification,
 
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
@@ -421,6 +566,46 @@ class _EmailVerificationScreenState
     );
   }
 
+  // Display the change email address button
+  Widget _buildChangeEmailButton() {
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+
+      child: OutlinedButton.icon(
+        onPressed: viewModel.isBusy
+            ? null
+            : _openRegistrationCorrection,
+
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.primaryDark,
+
+          side: const BorderSide(
+            color: AppColors.primary,
+          ),
+
+          shape: RoundedRectangleBorder(
+            borderRadius:
+            BorderRadius.circular(12),
+          ),
+        ),
+
+        icon: const Icon(
+          Icons.edit_outlined,
+        ),
+
+        label: const Text(
+          'Change Email Address',
+
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
   // Display email verification instructions
   Widget _buildInstructions() {
     return Container(
@@ -491,6 +676,22 @@ class _EmailVerificationScreenState
               color: AppColors.textSecondary,
             ),
           ),
+
+          SizedBox(height: 12),
+
+          Text(
+            'Entered an incorrect email address? '
+                'Select Back to Create Account or '
+                'Change Email Address to correct it '
+                'without registering again.',
+
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.primaryDark,
+            ),
+          ),
         ],
       ),
     );
@@ -537,13 +738,16 @@ class _EmailVerificationScreenState
 
             const SizedBox(height: 12),
 
-            const Text(
-              'Please verify your email address '
+            Text(
+              viewModel.hasPendingEmailChange
+                  ? 'Please verify your new email '
+                  'address to continue using DineGo.'
+                  : 'Please verify your email address '
                   'before continuing to DineGo.',
 
               textAlign: TextAlign.center,
 
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 15,
                 height: 1.5,
                 color: AppColors.textSecondary,
@@ -554,6 +758,8 @@ class _EmailVerificationScreenState
 
             _buildEmailAddress(),
 
+            _buildPendingEmailNotice(),
+
             const SizedBox(height: 20),
 
             _buildInstructions(),
@@ -562,11 +768,15 @@ class _EmailVerificationScreenState
 
             _buildErrorMessage(),
 
-            _buildVerifyButton(context),
+            _buildVerifyButton(),
 
             const SizedBox(height: 14),
 
             _buildResendButton(context),
+
+            const SizedBox(height: 14),
+
+            _buildChangeEmailButton(),
 
             const SizedBox(height: 20),
 
@@ -610,8 +820,8 @@ class _EmailVerificationScreenState
       listenable: viewModel,
 
       builder: (context, child) {
-        // Handle Android system back navigation.
-        // Device-level behaviour requires final testing.
+        // Return to registration when Android Back
+        // navigation is requested
         return PopScope<Object?>(
           canPop: false,
 
@@ -619,11 +829,12 @@ class _EmailVerificationScreenState
               (didPop, result) async {
             if (didPop ||
                 viewModel.isBusy ||
-                _isLogoutDialogOpen) {
+                _isLogoutDialogOpen ||
+                _isPasswordDialogOpen) {
               return;
             }
 
-            await _confirmLogout(context);
+            await _openRegistrationCorrection();
           },
 
           child: Scaffold(
@@ -642,9 +853,7 @@ class _EmailVerificationScreenState
 
                     child: Column(
                       children: [
-                        _buildBackToLoginButton(
-                          context,
-                        ),
+                        _buildBackToRegistrationButton(),
 
                         const SizedBox(height: 12),
 
@@ -709,6 +918,149 @@ class _EmailVerificationScreenState
           ),
         );
       },
+    );
+  }
+}
+
+// Password confirmation dialog for recent login
+class _PasswordConfirmationDialog
+    extends StatefulWidget {
+  const _PasswordConfirmationDialog();
+
+  @override
+  State<_PasswordConfirmationDialog> createState() =>
+      _PasswordConfirmationDialogState();
+}
+
+class _PasswordConfirmationDialogState
+    extends State<_PasswordConfirmationDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  final _passwordController =
+  TextEditingController();
+
+  bool _obscurePassword = true;
+
+  // Confirm the entered password
+  void _submitPassword() {
+    if (!(_formKey.currentState?.validate() ??
+        false)) {
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+
+    Navigator.pop(
+      context,
+      _passwordController.text,
+    );
+  }
+
+  @override
+  void dispose() {
+    _passwordController.clear();
+    _passwordController.dispose();
+
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(
+        'Confirm Your Identity',
+      ),
+
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+
+            crossAxisAlignment:
+            CrossAxisAlignment.start,
+
+            children: [
+              const Text(
+                'Please enter your current password '
+                    'to securely resend the email change '
+                    'verification link.',
+              ),
+
+              const SizedBox(height: 20),
+
+              TextFormField(
+                controller: _passwordController,
+
+                obscureText: _obscurePassword,
+
+                keyboardType:
+                TextInputType.visiblePassword,
+
+                textInputAction:
+                TextInputAction.done,
+
+                decoration: InputDecoration(
+                  labelText: 'Current Password',
+
+                  prefixIcon: const Icon(
+                    Icons.lock_outline_rounded,
+                  ),
+
+                  suffixIcon: IconButton(
+                    onPressed: () {
+                      setState(() {
+                        _obscurePassword =
+                        !_obscurePassword;
+                      });
+                    },
+
+                    tooltip: _obscurePassword
+                        ? 'Show password'
+                        : 'Hide password',
+
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                  ),
+                ),
+
+                validator: (value) {
+                  if (value == null ||
+                      value.isEmpty) {
+                    return 'Please enter your password.';
+                  }
+
+                  return null;
+                },
+
+                onFieldSubmitted: (_) {
+                  _submitPassword();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+          },
+
+          child: const Text('Cancel'),
+        ),
+
+        ElevatedButton(
+          onPressed: _submitPassword,
+
+          child: const Text('Confirm'),
+        ),
+      ],
     );
   }
 }
