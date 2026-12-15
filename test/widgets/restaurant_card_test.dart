@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dine_go/models/restaurant_model.dart';
+import 'package:dine_go/models/review_model.dart';
 import 'package:dine_go/widgets/restaurant_card.dart';
+import 'package:dine_go/widgets/restaurant_rating_badge.dart';
 
 // Create sample restaurant data
 RestaurantModel createRestaurant({
@@ -25,6 +27,23 @@ RestaurantModel createRestaurant({
   );
 }
 
+// Create sample customer reviews
+List<ReviewModel> createReviews(
+    List<int> ratings,
+    ) {
+  return List.generate(
+    ratings.length,
+        (index) => ReviewModel(
+      id: 'user_$index',
+      restaurantId: 'restaurant_001',
+      userId: 'user_$index',
+      authorName: 'Customer $index',
+      rating: ratings[index],
+      comment: 'Sample restaurant review.',
+    ),
+  );
+}
+
 // Build the restaurant card inside a test application
 Future<void> pumpRestaurantCard(
     WidgetTester tester, {
@@ -33,6 +52,7 @@ Future<void> pumpRestaurantCard(
       VoidCallback? onFavoriteTap,
       bool isFavorite = false,
       double? distanceKm,
+      List<ReviewModel> reviews = const [],
     }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -41,13 +61,31 @@ Future<void> pumpRestaurantCard(
           child: Center(
             child: SizedBox(
               width: 360,
+
               child: RestaurantCard(
                 restaurant:
                 restaurant ?? createRestaurant(),
+
                 onTap: onTap ?? () {},
+
                 onFavoriteTap: onFavoriteTap,
+
                 isFavorite: isFavorite,
+
                 distanceKm: distanceKm,
+
+                // Supply sample reviews without Firebase
+                watchReviews: (restaurantId) {
+                  return Stream<List<ReviewModel>>.value(
+                    reviews
+                        .where(
+                          (review) =>
+                      review.restaurantId ==
+                          restaurantId,
+                    )
+                        .toList(growable: false),
+                  );
+                },
               ),
             ),
           ),
@@ -61,7 +99,8 @@ Future<void> pumpRestaurantCard(
 
 void main() {
   group('Restaurant Card Widget Tests', () {
-    // TC-RCW01
+
+    // TC-RCW01: Display restaurant information
     testWidgets(
       'Display restaurant information correctly',
           (tester) async {
@@ -87,11 +126,16 @@ void main() {
           findsOneWidget,
         );
 
+        expect(
+          find.byType(RestaurantRatingBadge),
+          findsOneWidget,
+        );
+
         expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW02
+    // TC-RCW02: Display image placeholder
     testWidgets(
       'Display placeholder when image is unavailable',
           (tester) async {
@@ -113,20 +157,39 @@ void main() {
           find.byType(Image),
           findsNothing,
         );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW03
+    // TC-RCW03: Display calculated rating and review count
     testWidgets(
       'Display average rating and review count',
           (tester) async {
-        await pumpRestaurantCard(tester);
+        final sampleReviews = createReviews([
+          5, 5, 5, 5, 5, 5,
+          4, 4, 4, 4, 4, 4,
+        ]);
+
+        await pumpRestaurantCard(
+          tester,
+
+          // Stored values are intentionally different
+          // from the actual customer reviews
+          restaurant: createRestaurant(
+            rating: 1.0,
+            reviewCount: 99,
+          ),
+
+          reviews: sampleReviews,
+        );
 
         expect(
           find.byIcon(Icons.star_rounded),
           findsOneWidget,
         );
 
+        // Average rating must be calculated from reviews
         expect(
           find.text('4.5'),
           findsOneWidget,
@@ -136,19 +199,46 @@ void main() {
           find.text('(12 reviews)'),
           findsOneWidget,
         );
+
+        // Old stored rating must not be displayed
+        expect(
+          find.text('1.0'),
+          findsNothing,
+        );
+
+        expect(
+          find.text('(99 reviews)'),
+          findsNothing,
+        );
+
+        expect(
+          find.text('New'),
+          findsNothing,
+        );
+
+        expect(
+          find.text('Rating unavailable'),
+          findsNothing,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW04
+    // TC-RCW04: Handle restaurants without reviews
     testWidgets(
       'Display New when restaurant has no reviews',
           (tester) async {
         await pumpRestaurantCard(
           tester,
+
+          // Verify that old rating values are ignored
           restaurant: createRestaurant(
-            rating: 0.0,
-            reviewCount: 0,
+            rating: 4.5,
+            reviewCount: 12,
           ),
+
+          reviews: const [],
         );
 
         expect(
@@ -160,10 +250,27 @@ void main() {
           find.text('(0 reviews)'),
           findsOneWidget,
         );
+
+        expect(
+          find.text('4.5'),
+          findsNothing,
+        );
+
+        expect(
+          find.text('(12 reviews)'),
+          findsNothing,
+        );
+
+        expect(
+          find.text('Rating unavailable'),
+          findsNothing,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW05
+    // TC-RCW05: View Details button callback
     testWidgets(
       'Execute callback when View Details is pressed',
           (tester) async {
@@ -171,6 +278,7 @@ void main() {
 
         await pumpRestaurantCard(
           tester,
+
           onTap: () {
             tapCount++;
           },
@@ -187,10 +295,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tapCount, 1);
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW06
+    // TC-RCW06: Hide unavailable favorite button
     testWidgets(
       'Hide favorite button when callback is unavailable',
           (tester) async {
@@ -209,10 +319,12 @@ void main() {
           ),
           findsNothing,
         );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW07
+    // TC-RCW07: Add favorite callback
     testWidgets(
       'Display add favorite button and execute callback',
           (tester) async {
@@ -220,7 +332,9 @@ void main() {
 
         await pumpRestaurantCard(
           tester,
+
           isFavorite: false,
+
           onFavoriteTap: () {
             favoriteTapCount++;
           },
@@ -246,10 +360,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(favoriteTapCount, 1);
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW08
+    // TC-RCW08: Remove favorite callback
     testWidgets(
       'Display remove favorite button and execute callback',
           (tester) async {
@@ -257,7 +373,9 @@ void main() {
 
         await pumpRestaurantCard(
           tester,
+
           isFavorite: true,
+
           onFavoriteTap: () {
             favoriteTapCount++;
           },
@@ -283,15 +401,18 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(favoriteTapCount, 1);
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW09
+    // TC-RCW09: Display valid restaurant distance
     testWidgets(
       'Display valid restaurant distance',
           (tester) async {
         await pumpRestaurantCard(
           tester,
+
           distanceKm: 2.5,
         );
 
@@ -304,10 +425,12 @@ void main() {
           find.byIcon(Icons.near_me_outlined),
           findsOneWidget,
         );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RCW10
+    // TC-RCW10: Hide invalid restaurant distance
     testWidgets(
       'Hide unavailable or invalid restaurant distance',
           (tester) async {
@@ -321,6 +444,7 @@ void main() {
         for (final distance in invalidDistances) {
           await pumpRestaurantCard(
             tester,
+
             distanceKm: distance,
           );
 

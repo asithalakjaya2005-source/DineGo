@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_colors.dart';
 import '../models/restaurant_model.dart';
+import '../models/review_model.dart';
+import 'restaurant_rating_badge.dart';
 
 class RestaurantCard extends StatelessWidget {
   final RestaurantModel restaurant;
@@ -14,6 +16,10 @@ class RestaurantCard extends StatelessWidget {
 
   final double? distanceKm;
 
+  // Optional review stream for widget testing
+  final Stream<List<ReviewModel>> Function(String)?
+  watchReviews;
+
   const RestaurantCard({
     super.key,
     required this.restaurant,
@@ -21,6 +27,7 @@ class RestaurantCard extends StatelessWidget {
     this.onFavoriteTap,
     this.isFavorite = false,
     this.distanceKm,
+    this.watchReviews,
   });
 
   // Display a placeholder when an image is unavailable
@@ -28,6 +35,7 @@ class RestaurantCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       height: 180,
+
       color: const Color(0xFFFFEDD5),
 
       child: const Column(
@@ -44,6 +52,7 @@ class RestaurantCard extends StatelessWidget {
 
           Text(
             'Restaurant',
+
             style: TextStyle(
               color: AppColors.primaryDark,
               fontWeight: FontWeight.w500,
@@ -123,6 +132,7 @@ class RestaurantCard extends StatelessWidget {
 
       decoration: BoxDecoration(
         color: const Color(0xFFFFEDD5),
+
         borderRadius: BorderRadius.circular(20),
       ),
 
@@ -138,41 +148,16 @@ class RestaurantCard extends StatelessWidget {
     );
   }
 
-  // Display rating and review count
+  // Display real-time rating and review count
   Widget _buildRating() {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return RestaurantRatingBadge(
+      key: ValueKey(
+        'rating_${restaurant.id}',
+      ),
 
-      children: [
-        const Icon(
-          Icons.star_rounded,
-          color: AppColors.rating,
-          size: 22,
-        ),
+      restaurantId: restaurant.id,
 
-        const SizedBox(width: 4),
-
-        Text(
-          restaurant.formattedRating,
-
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            color: AppColors.textPrimary,
-          ),
-        ),
-
-        const SizedBox(width: 4),
-
-        Text(
-          '(${restaurant.reviewCount} reviews)',
-
-          style: const TextStyle(
-            fontSize: 12,
-            color: AppColors.textSecondary,
-          ),
-        ),
-      ],
+      watchReviews: watchReviews,
     );
   }
 
@@ -188,13 +173,15 @@ class RestaurantCard extends StatelessWidget {
 
         const SizedBox(width: 6),
 
-        Text(
-          '${distanceKm!.toStringAsFixed(1)} km away',
+        Flexible(
+          child: Text(
+            '${distanceKm!.toStringAsFixed(1)} km away',
 
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: AppColors.primaryDark,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: AppColors.primaryDark,
+            ),
           ),
         ),
       ],
@@ -235,7 +222,9 @@ class RestaurantCard extends StatelessWidget {
 
                   child: Material(
                     color: AppColors.surface,
+
                     shape: const CircleBorder(),
+
                     elevation: 2,
 
                     child: IconButton(
@@ -286,7 +275,7 @@ class RestaurantCard extends StatelessWidget {
 
                 const SizedBox(height: 12),
 
-                // Category and rating
+                // Category and real-time rating
                 Wrap(
                   spacing: 12,
                   runSpacing: 8,
@@ -339,6 +328,7 @@ class RestaurantCard extends StatelessWidget {
                     distanceKm!.isFinite &&
                     distanceKm! >= 0) ...[
                   const SizedBox(height: 10),
+
                   _buildDistance(),
                 ],
 
@@ -393,12 +383,14 @@ class RestaurantCard extends StatelessWidget {
                       MainAxisAlignment.center,
 
                       children: [
-                        Text(
-                          'View Details',
+                        Flexible(
+                          child: Text(
+                            'View Details',
 
-                          style: TextStyle(
-                            fontWeight:
-                            FontWeight.w600,
+                            style: TextStyle(
+                              fontWeight:
+                              FontWeight.w600,
+                            ),
                           ),
                         ),
 

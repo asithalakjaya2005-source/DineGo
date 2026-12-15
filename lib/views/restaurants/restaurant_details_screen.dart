@@ -3,16 +3,20 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/restaurant_model.dart';
 import '../../repositories/restaurant_repository.dart';
+import '../../widgets/restaurant_reviews_section.dart';
 
 class RestaurantDetailsScreen extends StatefulWidget {
   final RestaurantModel restaurant;
 
   final RestaurantRepository? repository;
 
+  final Widget Function(RestaurantModel)? reviewsBuilder;
+
   const RestaurantDetailsScreen({
     super.key,
     required this.restaurant,
     this.repository,
+    this.reviewsBuilder,
   });
 
   @override
@@ -57,6 +61,7 @@ class _RestaurantDetailsScreenState
 
       child: const Column(
         mainAxisAlignment: MainAxisAlignment.center,
+
         children: [
           Icon(
             Icons.restaurant_menu_rounded,
@@ -68,6 +73,7 @@ class _RestaurantDetailsScreenState
 
           Text(
             'Restaurant',
+
             style: TextStyle(
               fontSize: 16,
               color: AppColors.primaryDark,
@@ -107,7 +113,9 @@ class _RestaurantDetailsScreenState
         return Container(
           width: double.infinity,
           height: 260,
+
           color: AppColors.background,
+
           child: const Center(
             child: CircularProgressIndicator(
               color: AppColors.primary,
@@ -138,54 +146,19 @@ class _RestaurantDetailsScreenState
 
       decoration: BoxDecoration(
         color: const Color(0xFFFFEDD5),
+
         borderRadius: BorderRadius.circular(24),
       ),
 
       child: Text(
         restaurant.category,
+
         style: const TextStyle(
           color: AppColors.primaryDark,
           fontWeight: FontWeight.w600,
           fontSize: 14,
         ),
       ),
-    );
-  }
-
-  // Display rating and review count
-  Widget _buildRating(
-      RestaurantModel restaurant,
-      ) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(
-          Icons.star_rounded,
-          size: 26,
-          color: AppColors.rating,
-        ),
-
-        const SizedBox(width: 6),
-
-        Text(
-          restaurant.formattedRating,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: AppColors.textPrimary,
-          ),
-        ),
-
-        const SizedBox(width: 6),
-
-        Text(
-          '(${restaurant.reviewCount} reviews)',
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppColors.textSecondary,
-          ),
-        ),
-      ],
     );
   }
 
@@ -197,7 +170,9 @@ class _RestaurantDetailsScreenState
   }) {
     return Card(
       margin: EdgeInsets.zero,
+
       elevation: 2,
+
       color: AppColors.surface,
 
       shape: RoundedRectangleBorder(
@@ -208,7 +183,9 @@ class _RestaurantDetailsScreenState
         padding: const EdgeInsets.all(20),
 
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment:
+          CrossAxisAlignment.start,
+
           children: [
             Row(
               children: [
@@ -223,6 +200,7 @@ class _RestaurantDetailsScreenState
                 Expanded(
                   child: Text(
                     title,
+
                     style: const TextStyle(
                       fontSize: 19,
                       fontWeight: FontWeight.bold,
@@ -275,11 +253,13 @@ class _RestaurantDetailsScreenState
       icon: Icons.location_on_outlined,
 
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment:
+        CrossAxisAlignment.start,
 
         children: [
           const Text(
             'Restaurant Address',
+
             style: TextStyle(
               fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
@@ -290,6 +270,7 @@ class _RestaurantDetailsScreenState
 
           Text(
             restaurant.address,
+
             style: const TextStyle(
               fontSize: 15,
               height: 1.5,
@@ -301,103 +282,25 @@ class _RestaurantDetailsScreenState
     );
   }
 
-  // Display average restaurant rating
+  // Display real-time restaurant ratings and reviews
   Widget _buildReviewsSection(
       RestaurantModel restaurant,
       ) {
-    final safeRating = restaurant.rating.isFinite
-        ? restaurant.rating.clamp(0.0, 5.0).toDouble()
-        : 0.0;
+    // Allow an alternative review widget for testing
+    final reviewsBuilder = widget.reviewsBuilder;
 
-    return _buildSection(
-      title: 'Ratings and Reviews',
+    if (reviewsBuilder != null) {
+      return reviewsBuilder(restaurant);
+    }
 
-      icon: Icons.reviews_outlined,
-
-      child: Center(
-        child: Column(
-          children: [
-            if (restaurant.hasReviews) ...[
-              Text(
-                restaurant.formattedRating,
-                style: const TextStyle(
-                  fontSize: 46,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: List.generate(5, (index) {
-                  final remaining = safeRating - index;
-
-                  final IconData starIcon;
-
-                  if (remaining >= 1) {
-                    starIcon = Icons.star_rounded;
-                  } else if (remaining >= 0.5) {
-                    starIcon = Icons.star_half_rounded;
-                  } else {
-                    starIcon = Icons.star_border_rounded;
-                  }
-
-                  return Icon(
-                    starIcon,
-                    color: AppColors.rating,
-                    size: 30,
-                  );
-                }),
-              ),
-
-              const SizedBox(height: 12),
-
-              Text(
-                'Based on ${restaurant.reviewCount} '
-                    '${restaurant.reviewCount == 1
-                    ? 'review'
-                    : 'reviews'}',
-
-                textAlign: TextAlign.center,
-
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 14,
-                ),
-              ),
-            ] else ...[
-              const Icon(
-                Icons.star_border_rounded,
-                size: 65,
-                color: AppColors.rating,
-              ),
-
-              const SizedBox(height: 12),
-
-              const Text(
-                'No ratings yet',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              const Text(
-                '0 customer reviews',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ],
-        ),
+    return RestaurantReviewsSection(
+      key: ValueKey(
+        'reviews_${restaurant.id}',
       ),
+
+      restaurantId: restaurant.id,
+
+      restaurantName: restaurant.name,
     );
   }
 
@@ -408,6 +311,9 @@ class _RestaurantDetailsScreenState
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
 
+      keyboardDismissBehavior:
+      ScrollViewKeyboardDismissBehavior.onDrag,
+
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(
@@ -415,11 +321,15 @@ class _RestaurantDetailsScreenState
           ),
 
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment:
+            CrossAxisAlignment.stretch,
 
             children: [
+              // Restaurant image
               ClipRRect(
-                borderRadius: BorderRadius.circular(22),
+                borderRadius:
+                BorderRadius.circular(22),
+
                 child: _buildRestaurantImage(
                   restaurant,
                 ),
@@ -427,8 +337,10 @@ class _RestaurantDetailsScreenState
 
               const SizedBox(height: 24),
 
+              // Restaurant name
               Text(
                 restaurant.name,
+
                 style: const TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.bold,
@@ -439,6 +351,7 @@ class _RestaurantDetailsScreenState
 
               const SizedBox(height: 16),
 
+              // Restaurant category
               Wrap(
                 spacing: 16,
                 runSpacing: 12,
@@ -448,20 +361,22 @@ class _RestaurantDetailsScreenState
 
                 children: [
                   _buildCategory(restaurant),
-                  _buildRating(restaurant),
                 ],
               ),
 
               const SizedBox(height: 24),
 
+              // Restaurant description
               _buildAboutSection(restaurant),
 
               const SizedBox(height: 18),
 
+              // Restaurant location
               _buildLocationSection(restaurant),
 
-              const SizedBox(height: 18),
+              const SizedBox(height: 24),
 
+              // Real-time ratings and customer reviews
               _buildReviewsSection(restaurant),
 
               const SizedBox(height: 32),
@@ -497,7 +412,9 @@ class _RestaurantDetailsScreenState
 
             Text(
               title,
+
               textAlign: TextAlign.center,
+
               style: const TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
@@ -509,8 +426,11 @@ class _RestaurantDetailsScreenState
 
             Text(
               message,
+
               textAlign: TextAlign.center,
+
               style: const TextStyle(
+                fontSize: 15,
                 color: AppColors.textSecondary,
               ),
             ),
@@ -525,7 +445,9 @@ class _RestaurantDetailsScreenState
                   Icons.refresh_rounded,
                 ),
 
-                label: const Text('Try Again'),
+                label: const Text(
+                  'Try Again',
+                ),
               ),
 
             TextButton(
@@ -533,7 +455,9 @@ class _RestaurantDetailsScreenState
                 Navigator.pop(context);
               },
 
-              child: const Text('Back to Restaurants'),
+              child: const Text(
+                'Back to Restaurants',
+              ),
             ),
           ],
         ),
@@ -547,11 +471,14 @@ class _RestaurantDetailsScreenState
       backgroundColor: AppColors.background,
 
       appBar: AppBar(
-        title: const Text('Restaurant Details'),
+        title: const Text(
+          'Restaurant Details',
+        ),
 
         actions: [
           IconButton(
             tooltip: 'Refresh restaurant',
+
             onPressed: _refreshRestaurant,
 
             icon: const Icon(
@@ -570,9 +497,13 @@ class _RestaurantDetailsScreenState
             if (snapshot.hasError) {
               return _buildMessageState(
                 icon: Icons.cloud_off_outlined,
+
                 title: 'Unable to Load Restaurant',
-                message: 'Please check your connection '
+
+                message:
+                'Please check your connection '
                     'and try again.',
+
                 showRetry: true,
               );
             }
@@ -594,13 +525,18 @@ class _RestaurantDetailsScreenState
                 !restaurant.isActive) {
               return _buildMessageState(
                 icon: Icons.restaurant_menu_rounded,
+
                 title: 'Restaurant Unavailable',
-                message: 'This restaurant is currently '
+
+                message:
+                'This restaurant is currently '
                     'unavailable.',
+
                 showRetry: true,
               );
             }
 
+            // Display restaurant details and reviews
             return _buildRestaurantContent(
               restaurant,
             );

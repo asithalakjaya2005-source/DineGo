@@ -57,13 +57,14 @@ service cloud.firestore {
 
     // Validate full name updates
     function isValidNameUpdate() {
+
       return request.resource.data
                .diff(resource.data)
                .affectedKeys()
                .hasOnly(['fullName']);
     }
 
-    // Allow only the verified Firebase email
+    // Validate verified email updates
     function isValidEmailUpdate() {
 
       return request.resource.data
@@ -76,6 +77,155 @@ service cloud.firestore {
 
              request.resource.data.email
                == request.auth.token.email;
+    }
+
+    // Check whether the restaurant exists and is active
+    function isActiveRestaurant(restaurantId) {
+
+      return exists(
+               /databases/$(database)/documents/restaurants/$(restaurantId)
+             ) &&
+
+             get(
+               /databases/$(database)/documents/restaurants/$(restaurantId)
+             ).data.isActive == true;
+    }
+
+    // Check whether the customer has a valid profile
+    function hasUserProfile() {
+
+      return isSignedIn() &&
+
+             exists(
+               /databases/$(database)/documents/users/$(request.auth.uid)
+             );
+    }
+
+    // Check whether the review author name matches
+    // the authenticated customer's profile
+    function isValidReviewAuthor(authorName) {
+
+      return hasUserProfile() &&
+
+             isValidFullName(authorName) &&
+
+             authorName == get(
+               /databases/$(database)/documents/users/$(request.auth.uid)
+             ).data.fullName;
+    }
+
+    // Validate review rating
+    function isValidRating(rating) {
+
+      return rating is int &&
+             rating >= 1 &&
+             rating <= 5;
+    }
+
+    // Validate review comment
+    function isValidComment(comment) {
+
+      return comment is string &&
+             comment == comment.trim() &&
+             comment.size() >= 1 &&
+             comment.size() <= 500;
+    }
+
+    // Validate complete review information
+    function isValidReviewData(restaurantId, reviewId) {
+
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+               'restaurantId',
+               'userId',
+               'authorName',
+               'rating',
+               'comment',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+
+             data.keys().hasOnly([
+               'restaurantId',
+               'userId',
+               'authorName',
+               'rating',
+               'comment',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+
+             data.restaurantId is string &&
+
+             data.restaurantId == restaurantId &&
+
+             data.userId is string &&
+
+             data.userId == reviewId &&
+
+             data.userId == request.auth.uid &&
+
+             isValidFullName(data.authorName) &&
+
+             isValidRating(data.rating) &&
+
+             isValidComment(data.comment) &&
+
+             data.createdAt is timestamp &&
+
+             data.updatedAt is timestamp &&
+
+             data.updatedAt >= data.createdAt;
+    }
+
+    // Validate a new review
+    function isValidReviewCreation(
+      restaurantId,
+      reviewId
+    ) {
+
+      return isValidReviewData(
+               restaurantId,
+               reviewId
+             ) &&
+
+             isValidReviewAuthor(
+               request.resource.data.authorName
+             ) &&
+
+             request.resource.data.createdAt
+               == request.time &&
+
+             request.resource.data.updatedAt
+               == request.time;
+    }
+
+    // Validate existing review updates
+    function isValidReviewUpdate(
+      restaurantId,
+      reviewId
+    ) {
+
+      return isValidReviewData(
+               restaurantId,
+               reviewId
+             ) &&
+
+             resource.data.userId
+               == request.auth.uid &&
+
+             request.resource.data
+               .diff(resource.data)
+               .affectedKeys()
+               .hasOnly([
+                 'rating',
+                 'comment',
+                 'updatedAt'
+               ]) &&
+
+             request.resource.data.updatedAt
+               == request.time;
     }
 
     // User profile security
@@ -93,8 +243,7 @@ service cloud.firestore {
                        request.resource.data.createdAt
                          == request.time;
 
-      // Allow verified users to update their own
-      // full name or synchronise their verified email
+      // Allow verified profile updates
       allow update: if isOwner(userId) &&
                        isEmailVerified() &&
                        isValidUserProfile() &&
@@ -110,11 +259,47 @@ service cloud.firestore {
     // Restaurant security
     match /restaurants/{restaurantId} {
 
-      // Only verified users can access restaurants
+      // Only verified customers can access restaurants
       allow read: if isEmailVerified();
 
       // Prevent unauthorised restaurant modifications
       allow create, update, delete: if false;
+
+      // Restaurant reviews subcollection
+      match /reviews/{reviewId} {
+
+        // Allow verified customers to read reviews
+        // for active restaurants
+        allow read: if isEmailVerified() &&
+                       isActiveRestaurant(restaurantId);
+
+        // Allow customers to create their own review
+        allow create: if isEmailVerified() &&
+                         isOwner(reviewId) &&
+                         isActiveRestaurant(restaurantId) &&
+                         isValidReviewCreation(
+                           restaurantId,
+                           reviewId
+                         );
+
+        // Allow customers to update only their own review
+        allow update: if isEmailVerified() &&
+                         isOwner(reviewId) &&
+                         isActiveRestaurant(restaurantId) &&
+                         isValidReviewUpdate(
+                           restaurantId,
+                           reviewId
+                         );
+
+        // Allow customers to delete only their own review
+        allow delete: if isEmailVerified() &&
+                         isOwner(reviewId) &&
+                         isActiveRestaurant(restaurantId) &&
+                         resource.data.userId
+                           == request.auth.uid &&
+                         resource.data.restaurantId
+                           == restaurantId;
+      }
     }
 
     // Deny access to all other documents

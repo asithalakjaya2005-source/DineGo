@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dine_go/models/restaurant_model.dart';
+import 'package:dine_go/models/review_model.dart';
 import 'package:dine_go/repositories/restaurant_repository.dart';
+import 'package:dine_go/utils/rating_utils.dart';
+import 'package:dine_go/widgets/rating_summary_card.dart';
+import 'package:dine_go/widgets/star_rating.dart';
 import 'package:dine_go/views/restaurants/restaurant_details_screen.dart';
 
 // Fake repository for testing without Firebase
@@ -70,16 +74,64 @@ RestaurantModel createRestaurant({
   );
 }
 
+// Create sample customer reviews
+List<ReviewModel> createReviews(
+    List<int> ratings,
+    ) {
+  return List.generate(
+    ratings.length,
+        (index) => ReviewModel(
+      id: 'user_$index',
+      restaurantId: 'restaurant_001',
+      userId: 'user_$index',
+      authorName: 'Customer $index',
+      rating: ratings[index],
+      comment: 'Sample restaurant review.',
+    ),
+  );
+}
+
+// Build the rating summary using test data
+// without initialising Firebase services
+Widget buildTestReviews(
+    RestaurantModel restaurant, {
+      List<ReviewModel> reviews = const [],
+    }) {
+  final restaurantReviews = reviews.where(
+        (review) =>
+    review.restaurantId == restaurant.id,
+  );
+
+  return RatingSummaryCard(
+    key: ValueKey(
+      'test_reviews_${restaurant.id}',
+    ),
+
+    summary: RatingSummary.fromReviews(
+      restaurantReviews,
+    ),
+  );
+}
+
 // Build the restaurant details screen
 Future<void> pumpDetailsScreen(
     WidgetTester tester,
-    FakeRestaurantDetailsRepository repository,
-    ) async {
+    FakeRestaurantDetailsRepository repository, {
+      List<ReviewModel> reviews = const [],
+    }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: RestaurantDetailsScreen(
         restaurant: createRestaurant(),
+
         repository: repository,
+
+        reviewsBuilder: (restaurant) {
+          return buildTestReviews(
+            restaurant,
+            reviews: reviews,
+          );
+        },
       ),
     ),
   );
@@ -110,7 +162,8 @@ void main() {
   });
 
   group('Restaurant Details Screen Widget Tests', () {
-    // TC-RDS01
+
+    // TC-RDS01: Display loading indicator
     testWidgets(
       'Display loading indicator before data arrives',
           (tester) async {
@@ -130,10 +183,15 @@ void main() {
           repository.requestedRestaurantId,
           'restaurant_001',
         );
+
+        expect(
+          find.byType(RatingSummaryCard),
+          findsNothing,
+        );
       },
     );
 
-    // TC-RDS02
+    // TC-RDS02: Display restaurant information
     testWidgets(
       'Display restaurant information correctly',
           (tester) async {
@@ -183,7 +241,21 @@ void main() {
         );
 
         expect(
-          find.text('Ratings and Reviews'),
+          find.text('Ratings & Reviews'),
+          findsOneWidget,
+        );
+
+        expect(
+          find.byType(RatingSummaryCard),
+          findsOneWidget,
+        );
+
+        expect(
+          find.byKey(
+            const ValueKey(
+              'test_reviews_restaurant_001',
+            ),
+          ),
           findsOneWidget,
         );
 
@@ -191,7 +263,7 @@ void main() {
       },
     );
 
-    // TC-RDS03
+    // TC-RDS03: Display image placeholder
     testWidgets(
       'Display placeholder when image is unavailable',
           (tester) async {
@@ -221,10 +293,12 @@ void main() {
           find.byType(Image),
           findsNothing,
         );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RDS04
+    // TC-RDS04: Handle restaurants without reviews
     testWidgets(
       'Display no ratings when reviews are unavailable',
           (tester) async {
@@ -236,42 +310,8 @@ void main() {
         await loadRestaurant(
           tester,
           repository,
-        );
 
-        expect(
-          find.text('New'),
-          findsOneWidget,
-        );
-
-        expect(
-          find.text('(0 reviews)'),
-          findsOneWidget,
-        );
-
-        expect(
-          find.text('No ratings yet'),
-          findsOneWidget,
-        );
-
-        expect(
-          find.text('0 customer reviews'),
-          findsOneWidget,
-        );
-      },
-    );
-
-    // TC-RDS05
-    testWidgets(
-      'Display average rating and review count',
-          (tester) async {
-        await pumpDetailsScreen(
-          tester,
-          repository,
-        );
-
-        await loadRestaurant(
-          tester,
-          repository,
+          // Old stored ratings must not be displayed
           restaurant: createRestaurant(
             rating: 4.5,
             reviewCount: 12,
@@ -279,12 +319,81 @@ void main() {
         );
 
         expect(
-          find.text('4.5'),
-          findsNWidgets(2),
+          find.text('Ratings & Reviews'),
+          findsOneWidget,
         );
 
         expect(
-          find.text('(12 reviews)'),
+          find.text('No Reviews Yet'),
+          findsOneWidget,
+        );
+
+        expect(
+          find.text(
+            'Be the first to share your experience '
+                'and rate this restaurant.',
+          ),
+          findsOneWidget,
+        );
+
+        expect(
+          find.text('4.5'),
+          findsNothing,
+        );
+
+        expect(
+          find.text('Based on 12 reviews'),
+          findsNothing,
+        );
+
+        final summaryCard =
+        tester.widget<RatingSummaryCard>(
+          find.byType(RatingSummaryCard),
+        );
+
+        expect(
+          summaryCard.summary.reviewCount,
+          0,
+        );
+
+        expect(
+          summaryCard.summary.averageRating,
+          0.0,
+        );
+
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    // TC-RDS05: Display calculated average rating
+    testWidgets(
+      'Display average rating and review count',
+          (tester) async {
+        final sampleReviews = createReviews([
+          5, 5, 5, 5, 5, 5,
+          4, 4, 4, 4, 4, 4,
+        ]);
+
+        await pumpDetailsScreen(
+          tester,
+          repository,
+          reviews: sampleReviews,
+        );
+
+        await loadRestaurant(
+          tester,
+          repository,
+
+          // Use different stored values to verify
+          // that stale ratings are not displayed
+          restaurant: createRestaurant(
+            rating: 1.0,
+            reviewCount: 99,
+          ),
+        );
+
+        expect(
+          find.text('4.5'),
           findsOneWidget,
         );
 
@@ -294,18 +403,79 @@ void main() {
         );
 
         expect(
-          find.byIcon(Icons.star_half_rounded),
+          find.text('Excellent'),
           findsOneWidget,
         );
 
         expect(
-          find.text('No ratings yet'),
+          find.text('No Reviews Yet'),
           findsNothing,
         );
+
+        expect(
+          find.text('Based on 99 reviews'),
+          findsNothing,
+        );
+
+        expect(
+          find.text('1.0'),
+          findsNothing,
+        );
+
+        // Verify the displayed star rating
+        final starRating =
+        tester.widget<StarRating>(
+          find.byType(StarRating),
+        );
+
+        expect(starRating.rating, 4.5);
+
+        // Verify all five rating distribution bars
+        expect(
+          find.byType(LinearProgressIndicator),
+          findsNWidgets(5),
+        );
+
+        final summaryCard =
+        tester.widget<RatingSummaryCard>(
+          find.byType(RatingSummaryCard),
+        );
+
+        expect(
+          summaryCard.summary.reviewCount,
+          12,
+        );
+
+        expect(
+          summaryCard.summary.averageRating,
+          4.5,
+        );
+
+        expect(
+          summaryCard.summary.countForRating(5),
+          6,
+        );
+
+        expect(
+          summaryCard.summary.countForRating(4),
+          6,
+        );
+
+        expect(
+          summaryCard.summary.percentageForRating(5),
+          50.0,
+        );
+
+        expect(
+          summaryCard.summary.percentageForRating(4),
+          50.0,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RDS06
+    // TC-RDS06: Update restaurant details in real time
     testWidgets(
       'Update restaurant description in real time',
           (tester) async {
@@ -326,7 +496,8 @@ void main() {
 
         repository.emitRestaurant(
           createRestaurant(
-            description: 'Updated restaurant description.',
+            description:
+            'Updated restaurant description.',
           ),
         );
 
@@ -341,10 +512,17 @@ void main() {
           find.text('Traditional Sri Lankan food.'),
           findsNothing,
         );
+
+        expect(
+          find.byType(RatingSummaryCard),
+          findsOneWidget,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RDS07
+    // TC-RDS07: Handle restaurant availability
     testWidgets(
       'Handle inactive restaurant and reactivation',
           (tester) async {
@@ -383,6 +561,12 @@ void main() {
           findsNothing,
         );
 
+        expect(
+          find.byType(RatingSummaryCard),
+          findsNothing,
+        );
+
+        // Reactivate the restaurant
         repository.emitRestaurant(
           createRestaurant(
             isActive: true,
@@ -400,10 +584,17 @@ void main() {
           find.text('Restaurant Unavailable'),
           findsNothing,
         );
+
+        expect(
+          find.byType(RatingSummaryCard),
+          findsOneWidget,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RDS08
+    // TC-RDS08: Handle missing restaurant data
     testWidgets(
       'Handle missing restaurant information',
           (tester) async {
@@ -430,10 +621,17 @@ void main() {
           find.text('Back to Restaurants'),
           findsOneWidget,
         );
+
+        expect(
+          find.byType(RatingSummaryCard),
+          findsNothing,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RDS09
+    // TC-RDS09: Handle errors and retry
     testWidgets(
       'Handle database errors and retry successfully',
           (tester) async {
@@ -461,6 +659,11 @@ void main() {
           findsOneWidget,
         );
 
+        expect(
+          find.byType(RatingSummaryCard),
+          findsNothing,
+        );
+
         await tester.tap(retryButton);
 
         await tester.pump();
@@ -482,10 +685,17 @@ void main() {
           find.text('Unable to Load Restaurant'),
           findsNothing,
         );
+
+        expect(
+          find.byType(RatingSummaryCard),
+          findsOneWidget,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
 
-    // TC-RDS10
+    // TC-RDS10: Refresh details and navigate back
     testWidgets(
       'Refresh restaurant details and navigate back',
           (tester) async {
@@ -499,17 +709,30 @@ void main() {
                       onPressed: () {
                         Navigator.push<void>(
                           context,
+
                           MaterialPageRoute<void>(
-                            builder: (_) =>
-                                RestaurantDetailsScreen(
-                                  restaurant:
-                                  createRestaurant(),
-                                  repository: repository,
-                                ),
+                            builder: (_) {
+                              return RestaurantDetailsScreen(
+                                restaurant:
+                                createRestaurant(),
+
+                                repository: repository,
+
+                                reviewsBuilder:
+                                    (restaurant) {
+                                  return buildTestReviews(
+                                    restaurant,
+                                  );
+                                },
+                              );
+                            },
                           ),
                         );
                       },
-                      child: const Text('Open Restaurant'),
+
+                      child: const Text(
+                        'Open Restaurant',
+                      ),
                     ),
                   );
                 },
@@ -540,6 +763,12 @@ void main() {
 
         expect(repository.watchCount, 1);
 
+        expect(
+          find.byType(RatingSummaryCard),
+          findsOneWidget,
+        );
+
+        // Refresh restaurant information
         await tester.tap(
           find.byTooltip('Refresh restaurant'),
         );
@@ -558,6 +787,12 @@ void main() {
           findsOneWidget,
         );
 
+        expect(
+          find.byType(RatingSummaryCard),
+          findsOneWidget,
+        );
+
+        // Return to the previous screen
         await tester.tap(
           find.byType(BackButton),
         );
@@ -573,6 +808,13 @@ void main() {
           find.text('Restaurant Details'),
           findsNothing,
         );
+
+        expect(
+          find.byType(RatingSummaryCard),
+          findsNothing,
+        );
+
+        expect(tester.takeException(), isNull);
       },
     );
   });
