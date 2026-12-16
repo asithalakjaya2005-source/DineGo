@@ -1,31 +1,37 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/restaurant_model.dart';
+import '../../repositories/restaurant_repository.dart';
 import '../../utils/validators.dart';
 import '../../viewmodels/auth_viewmodel.dart';
+import '../../viewmodels/favorite_viewmodel.dart';
 import '../../viewmodels/restaurant_viewmodel.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/error_message.dart';
-import '../../widgets/restaurant_card.dart';
+import '../../widgets/favorite_restaurant_card.dart';
+import '../favorites/favorites_screen.dart';
 import '../restaurants/restaurant_details_screen.dart';
 import '../restaurants/nearby_restaurants_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final AuthViewModel viewModel;
 
-  const HomeScreen({
-    super.key,
-    required this.viewModel,
-  });
+  const HomeScreen({super.key, required this.viewModel});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late final RestaurantRepository _restaurantRepository;
   late final RestaurantViewModel _restaurantViewModel;
+  late final FavoriteViewModel _favoriteViewModel;
+
+  String? _favoriteSessionUserId;
 
   final _searchController = TextEditingController();
 
@@ -35,26 +41,72 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
 
+    _restaurantRepository = RestaurantRepository();
     _restaurantViewModel = RestaurantViewModel();
+    _favoriteViewModel = FavoriteViewModel();
+
+    _authViewModel.addListener(_syncFavoriteSession);
+
+    _syncFavoriteSession();
+  }
+
+  // Keep favorites scoped to the authenticated customer.
+  void _syncFavoriteSession() {
+    final profileUid = _authViewModel.userProfile?.uid;
+    final authUid = _favoriteViewModel.currentUserId;
+
+    final String? nextUserId =
+        _favoriteViewModel.canAccessFavorites &&
+            profileUid != null &&
+            profileUid == authUid
+        ? profileUid
+        : null;
+
+    if (nextUserId == _favoriteSessionUserId) return;
+
+    _favoriteSessionUserId = nextUserId;
+
+    if (nextUserId == null) {
+      unawaited(_favoriteViewModel.clearFavorites());
+    } else {
+      unawaited(_favoriteViewModel.loadFavorites());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.viewModel != widget.viewModel) {
+      oldWidget.viewModel.removeListener(_syncFavoriteSession);
+
+      _authViewModel.addListener(_syncFavoriteSession);
+
+      _syncFavoriteSession();
+    }
   }
 
   @override
   void dispose() {
+    _authViewModel.removeListener(_syncFavoriteSession);
+
+    _favoriteViewModel.dispose();
     _searchController.dispose();
     _restaurantViewModel.dispose();
 
     super.dispose();
   }
 
-  // Clear restaurant search and category filters
+  // Clear restaurant search and category filters.
   void _clearFilters() {
     _searchController.clear();
+
     _restaurantViewModel.clearFilters();
 
     FocusScope.of(context).unfocus();
   }
 
-  // Display logout confirmation
+  // Display logout confirmation.
   Future<void> _confirmLogout() async {
     if (_authViewModel.isBusy) return;
 
@@ -63,9 +115,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Sign Out'),
-          content: const Text(
-            'Are you sure you want to sign out?',
-          ),
+          content: const Text('Are you sure you want to sign out?'),
           actions: [
             TextButton(
               onPressed: () {
@@ -79,9 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
               },
               child: const Text(
                 'Sign Out',
-                style: TextStyle(
-                  color: AppColors.error,
-                ),
+                style: TextStyle(color: AppColors.error),
               ),
             ),
           ],
@@ -91,10 +139,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (confirmed == true && mounted) {
       await _authViewModel.logout();
+
+      if (mounted) {
+        _syncFavoriteSession();
+      }
     }
   }
 
-  // Display current user account information
+  // Display current user account information.
   Future<void> _showProfile() async {
     if (_authViewModel.isBusy) return;
 
@@ -128,9 +180,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
               const Text(
                 'Full Name',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                ),
+                style: TextStyle(color: AppColors.textSecondary),
               ),
 
               Text(
@@ -145,9 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
               const Text(
                 'Email Address',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                ),
+                style: TextStyle(color: AppColors.textSecondary),
               ),
 
               Text(profile.email),
@@ -186,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Edit the user's full name
+  // Edit the user's full name.
   Future<void> _editProfile() async {
     if (_authViewModel.isBusy) return;
 
@@ -214,9 +262,7 @@ class _HomeScreenState extends State<HomeScreen> {
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Full Name',
-                prefixIcon: Icon(
-                  Icons.person_outline_rounded,
-                ),
+                prefixIcon: Icon(Icons.person_outline_rounded),
               ),
               validator: Validators.validateFullName,
               onChanged: (value) {
@@ -233,12 +279,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             TextButton(
               onPressed: () {
-                if (formKey.currentState?.validate() ??
-                    false) {
-                  Navigator.pop(
-                    dialogContext,
-                    fullName.trim(),
-                  );
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.pop(dialogContext, fullName.trim());
                 }
               },
               child: const Text('Save'),
@@ -257,9 +299,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (updatedName == originalName) return;
 
-    final success = await _authViewModel.updateFullName(
-      updatedName,
-    );
+    final success = await _authViewModel.updateFullName(updatedName);
 
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -271,35 +311,51 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Navigate to nearby restaurants screen
+  // Navigate to nearby restaurants screen.
   void _openNearbyRestaurants() {
     Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
-        builder: (context) =>
-        const NearbyRestaurantsScreen(),
-      ),
-    );
-  }
-
-  // Navigate to the restaurant details screen
-  void _showRestaurantDetails(
-      RestaurantModel restaurant,
-      ) {
-    Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (context) => RestaurantDetailsScreen(
-          restaurant: restaurant,
+        builder: (context) => NearbyRestaurantsScreen(
+          favoriteViewModel: _favoriteViewModel,
         ),
       ),
     );
   }
 
-  // Display the welcome banner
+  // Open the saved restaurants screen.
+  void _openFavorites() {
+    if (_authViewModel.isBusy ||
+        !_favoriteViewModel.canAccessFavorites ||
+        _favoriteSessionUserId == null) {
+      return;
+    }
+
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => FavoritesScreen(
+          favoriteViewModel: _favoriteViewModel,
+          watchRestaurants: _restaurantRepository.watchRestaurants,
+          onRestaurantTap: _showRestaurantDetails,
+        ),
+      ),
+    );
+  }
+
+  // Navigate to the restaurant details screen.
+  void _showRestaurantDetails(RestaurantModel restaurant) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => RestaurantDetailsScreen(restaurant: restaurant),
+      ),
+    );
+  }
+
+  // Display the welcome banner.
   Widget _buildWelcomeBanner() {
-    final name =
-        _authViewModel.userProfile?.fullName ?? 'User';
+    final name = _authViewModel.userProfile?.fullName ?? 'User';
 
     return Container(
       width: double.infinity,
@@ -309,9 +365,7 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(
-              alpha: 0.20,
-            ),
+            color: AppColors.primary.withValues(alpha: 0.20),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -353,79 +407,55 @@ class _HomeScreenState extends State<HomeScreen> {
 
           const Text(
             AppConstants.appTagline,
-            style: TextStyle(
-              fontSize: 15,
-              color: AppColors.textPrimary,
-            ),
+            style: TextStyle(fontSize: 15, color: AppColors.textPrimary),
           ),
         ],
       ),
     );
   }
 
-  // Display restaurant search input
+  // Display restaurant search input.
   Widget _buildSearchBar() {
     return TextField(
       controller: _searchController,
-
       textInputAction: TextInputAction.search,
-
       onChanged: _restaurantViewModel.setSearchQuery,
-
       onSubmitted: (_) {
         FocusScope.of(context).unfocus();
       },
-
       decoration: InputDecoration(
         hintText: 'Search restaurants...',
-        prefixIcon: const Icon(
-          Icons.search_rounded,
-        ),
-        suffixIcon:
-        _restaurantViewModel.searchQuery.isNotEmpty
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _restaurantViewModel.searchQuery.isNotEmpty
             ? IconButton(
-          tooltip: 'Clear search',
-          onPressed: () {
-            _searchController.clear();
+                tooltip: 'Clear search',
+                onPressed: () {
+                  _searchController.clear();
 
-            _restaurantViewModel
-                .setSearchQuery('');
-          },
-          icon: const Icon(
-            Icons.close_rounded,
-          ),
-        )
+                  _restaurantViewModel.setSearchQuery('');
+                },
+                icon: const Icon(Icons.close_rounded),
+              )
             : null,
       ),
     );
   }
 
-  // Display nearby restaurants navigation button
+  // Display nearby restaurants navigation button.
   Widget _buildNearbyRestaurantsButton() {
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: _openNearbyRestaurants,
-
-        icon: const Icon(
-          Icons.near_me_rounded,
-        ),
-
+        icon: const Icon(Icons.near_me_rounded),
         label: const Text(
           'Find Nearby Restaurants',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
-
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
-
           foregroundColor: AppColors.textPrimary,
-
           minimumSize: const Size(0, 52),
-
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -434,57 +464,105 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Display available restaurant categories
+  // Display favorites navigation and saved count.
+  Widget _buildFavoritesButton() {
+    return ListenableBuilder(
+      listenable: _favoriteViewModel,
+      builder: (context, child) {
+        final status = _favoriteViewModel.status;
+
+        final count = _favoriteViewModel.favoriteCount;
+
+        final canOpen =
+            !_authViewModel.isBusy &&
+            _favoriteSessionUserId != null &&
+            _favoriteViewModel.canAccessFavorites;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OutlinedButton.icon(
+              onPressed: canOpen ? _openFavorites : null,
+              icon: Icon(count > 0 ? Icons.favorite : Icons.favorite_border),
+              label: Text(
+                status == FavoriteStatus.loaded
+                    ? 'My Favorites ($count)'
+                    : 'My Favorites',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primaryDark,
+                side: const BorderSide(color: AppColors.primary),
+                minimumSize: const Size(0, 52),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+
+            if (_favoriteViewModel.isLoading) ...[
+              const SizedBox(height: 8),
+
+              const LinearProgressIndicator(color: AppColors.primary),
+            ],
+
+            if (_favoriteViewModel.hasError) ...[
+              const SizedBox(height: 8),
+
+              ErrorMessage(message: _favoriteViewModel.loadingError),
+
+              TextButton.icon(
+                onPressed: canOpen ? () => _favoriteViewModel.retry() : null,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry Favorites'),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  // Display available restaurant categories.
   Widget _buildCategories() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: _restaurantViewModel.categories.map(
-              (category) {
-            final selected =
-                _restaurantViewModel.selectedCategory ==
-                    category;
+        children: _restaurantViewModel.categories.map((category) {
+          final selected = _restaurantViewModel.selectedCategory == category;
 
-            return Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: ChoiceChip(
-                label: Text(category),
-                selected: selected,
-                showCheckmark: false,
-                selectedColor: AppColors.primary,
-                backgroundColor: AppColors.surface,
-
-                labelStyle: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontWeight: selected
-                      ? FontWeight.bold
-                      : FontWeight.normal,
-                ),
-
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                ),
-
-                side: BorderSide(
-                  color: selected
-                      ? AppColors.primary
-                      : AppColors.border,
-                ),
-
-                onSelected: (_) {
-                  _restaurantViewModel.setCategory(
-                    category,
-                  );
-                },
+          return Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: ChoiceChip(
+              label: Text(category),
+              selected: selected,
+              showCheckmark: false,
+              selectedColor: AppColors.primary,
+              backgroundColor: AppColors.surface,
+              labelStyle: TextStyle(
+                color: AppColors.textPrimary,
+                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
               ),
-            );
-          },
-        ).toList(),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+              side: BorderSide(
+                color: selected ? AppColors.primary : AppColors.border,
+              ),
+              onSelected: (_) {
+                _restaurantViewModel.setCategory(category);
+              },
+            ),
+          );
+        }).toList(),
       ),
     );
   }
 
-  // Display section heading and refresh button
+  // Display section heading and refresh button.
   Widget _buildRestaurantHeading() {
     return Row(
       children: [
@@ -504,42 +582,34 @@ class _HomeScreenState extends State<HomeScreen> {
           onPressed: _restaurantViewModel.isLoading
               ? null
               : () {
-            _restaurantViewModel
-                .refreshRestaurants();
-          },
-          icon: const Icon(
-            Icons.refresh_rounded,
-            color: AppColors.primaryDark,
-          ),
+                  _restaurantViewModel.refreshRestaurants();
+                },
+          icon: const Icon(Icons.refresh_rounded, color: AppColors.primaryDark),
         ),
       ],
     );
   }
 
-  // Display loading state
+  // Display loading state.
   Widget _buildLoadingState() {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: 60),
       child: Column(
         children: [
-          CircularProgressIndicator(
-            color: AppColors.primary,
-          ),
+          CircularProgressIndicator(color: AppColors.primary),
 
           SizedBox(height: 20),
 
           Text(
             'Loading restaurants...',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-            ),
+            style: TextStyle(color: AppColors.textSecondary),
           ),
         ],
       ),
     );
   }
 
-  // Display error state and retry button
+  // Display error state and retry button.
   Widget _buildErrorState() {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 30),
@@ -556,30 +626,22 @@ class _HomeScreenState extends State<HomeScreen> {
           const Text(
             'Unable to Load Restaurants',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
 
           const SizedBox(height: 12),
 
-          ErrorMessage(
-            message: _restaurantViewModel.errorMessage,
-          ),
+          ErrorMessage(message: _restaurantViewModel.errorMessage),
 
           const SizedBox(height: 20),
 
           ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 280,
-            ),
+            constraints: const BoxConstraints(maxWidth: 280),
             child: CustomButton(
               text: 'Try Again',
               icon: Icons.refresh_rounded,
               onPressed: () {
-                _restaurantViewModel
-                    .refreshRestaurants();
+                _restaurantViewModel.refreshRestaurants();
               },
             ),
           ),
@@ -588,10 +650,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Display empty database or search results
-  Widget _buildEmptyState({
-    required bool noSearchResults,
-  }) {
+  // Display empty database or search results.
+  Widget _buildEmptyState({required bool noSearchResults}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 45),
       child: Column(
@@ -625,18 +685,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? 'Try another search or food category.'
                 : 'New restaurants will appear here.',
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-            ),
+            style: const TextStyle(color: AppColors.textSecondary),
           ),
 
           const SizedBox(height: 20),
 
           if (noSearchResults)
             ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: 260,
-              ),
+              constraints: const BoxConstraints(maxWidth: 260),
               child: CustomButton(
                 text: 'Clear Filters',
                 icon: Icons.filter_alt_off_outlined,
@@ -648,10 +704,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Display a responsive restaurant card layout
+  // Display a responsive restaurant card layout.
   Widget _buildRestaurantList() {
-    final restaurants =
-        _restaurantViewModel.filteredRestaurants;
+    final restaurants = _restaurantViewModel.filteredRestaurants;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -668,9 +723,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
 
         final cardWidth =
-            (constraints.maxWidth -
-                (spacing * (columns - 1))) /
-                columns;
+            (constraints.maxWidth - (spacing * (columns - 1))) / columns;
 
         return Wrap(
           spacing: spacing,
@@ -678,9 +731,10 @@ class _HomeScreenState extends State<HomeScreen> {
           children: restaurants.map((restaurant) {
             return SizedBox(
               width: cardWidth,
-              child: RestaurantCard(
+              child: FavoriteRestaurantCard(
                 key: ValueKey(restaurant.id),
                 restaurant: restaurant,
+                favoriteViewModel: _favoriteViewModel,
                 onTap: () {
                   _showRestaurantDetails(restaurant);
                 },
@@ -692,7 +746,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Select the correct restaurant display state
+  // Select the correct restaurant display state.
   Widget _buildRestaurantContent() {
     if (_restaurantViewModel.isLoading) {
       return _buildLoadingState();
@@ -703,15 +757,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (_restaurantViewModel.isEmpty) {
-      return _buildEmptyState(
-        noSearchResults: false,
-      );
+      return _buildEmptyState(noSearchResults: false);
     }
 
     if (_restaurantViewModel.hasNoSearchResults) {
-      return _buildEmptyState(
-        noSearchResults: true,
-      );
+      return _buildEmptyState(noSearchResults: true);
     }
 
     return _buildRestaurantList();
@@ -726,8 +776,7 @@ class _HomeScreenState extends State<HomeScreen> {
           listenable: _restaurantViewModel,
           builder: (context, child) {
             final restaurantCount =
-                _restaurantViewModel
-                    .filteredRestaurants.length;
+                _restaurantViewModel.filteredRestaurants.length;
 
             return Scaffold(
               backgroundColor: AppColors.background,
@@ -740,44 +789,28 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       TextSpan(
                         text: 'Dine',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                        ),
+                        style: TextStyle(color: AppColors.textPrimary),
                       ),
                       TextSpan(
                         text: 'Go',
-                        style: TextStyle(
-                          color: AppColors.primary,
-                        ),
+                        style: TextStyle(color: AppColors.primary),
                       ),
                     ],
                   ),
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
                 ),
 
                 actions: [
                   IconButton(
                     tooltip: 'My Profile',
-                    onPressed: _authViewModel.isBusy
-                        ? null
-                        : _showProfile,
-                    icon: const Icon(
-                      Icons.account_circle_outlined,
-                      size: 27,
-                    ),
+                    onPressed: _authViewModel.isBusy ? null : _showProfile,
+                    icon: const Icon(Icons.account_circle_outlined, size: 27),
                   ),
 
                   IconButton(
                     tooltip: 'Sign Out',
-                    onPressed: _authViewModel.isBusy
-                        ? null
-                        : _confirmLogout,
-                    icon: const Icon(
-                      Icons.logout_rounded,
-                    ),
+                    onPressed: _authViewModel.isBusy ? null : _confirmLogout,
+                    icon: const Icon(Icons.logout_rounded),
                   ),
 
                   const SizedBox(width: 8),
@@ -787,20 +820,16 @@ class _HomeScreenState extends State<HomeScreen> {
               body: SafeArea(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: 1200,
-                    ),
+                    constraints: const BoxConstraints(maxWidth: 1200),
 
                     child: SingleChildScrollView(
                       keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior
-                          .onDrag,
+                          ScrollViewKeyboardDismissBehavior.onDrag,
 
                       padding: const EdgeInsets.all(20),
 
                       child: Column(
-                        crossAxisAlignment:
-                        CrossAxisAlignment.stretch,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
 
                         children: [
                           _buildWelcomeBanner(),
@@ -813,25 +842,27 @@ class _HomeScreenState extends State<HomeScreen> {
                             const SizedBox(height: 16),
                           ],
 
-                          if (_authViewModel.errorMessage !=
-                              null) ...[
+                          if (_authViewModel.errorMessage != null) ...[
                             ErrorMessage(
-                              message:
-                              _authViewModel.errorMessage,
-                              onDismiss:
-                              _authViewModel.clearError,
+                              message: _authViewModel.errorMessage,
+                              onDismiss: _authViewModel.clearError,
                             ),
 
                             const SizedBox(height: 16),
                           ],
 
-                          // Restaurant search bar
+                          // Restaurant search bar.
                           _buildSearchBar(),
 
                           const SizedBox(height: 16),
 
-                          // Nearby restaurants button
+                          // Nearby restaurants button.
                           _buildNearbyRestaurantsButton(),
+
+                          const SizedBox(height: 12),
+
+                          // Saved restaurants button.
+                          _buildFavoritesButton(),
 
                           const SizedBox(height: 24),
 
@@ -856,27 +887,20 @@ class _HomeScreenState extends State<HomeScreen> {
                               !_restaurantViewModel.hasError)
                             Text(
                               '$restaurantCount '
-                                  '${restaurantCount == 1
-                                  ? 'restaurant'
-                                  : 'restaurants'} found',
+                              '${restaurantCount == 1 ? 'restaurant' : 'restaurants'} found',
                               style: const TextStyle(
                                 fontSize: 13,
                                 color: AppColors.textSecondary,
                               ),
                             ),
 
-                          if (_restaurantViewModel
-                              .hasActiveFilters)
+                          if (_restaurantViewModel.hasActiveFilters)
                             Align(
                               alignment: Alignment.centerRight,
                               child: TextButton.icon(
                                 onPressed: _clearFilters,
-                                icon: const Icon(
-                                  Icons.filter_alt_off_outlined,
-                                ),
-                                label: const Text(
-                                  'Clear Filters',
-                                ),
+                                icon: const Icon(Icons.filter_alt_off_outlined),
+                                label: const Text('Clear Filters'),
                               ),
                             ),
 
@@ -888,7 +912,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                           const Text(
                             'DineGo · Version '
-                                '${AppConstants.appVersion}',
+                            '${AppConstants.appVersion}',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12,

@@ -1,308 +1,292 @@
 rules_version = '2';
 
 service cloud.firestore {
-
   match /databases/{database}/documents {
 
-    // Check whether the user is authenticated
+    // Authentication validation.
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    // Check whether the user's email is verified
     function isEmailVerified() {
-      return isSignedIn() &&
-             request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
     }
 
-    // Check document ownership
     function isOwner(userId) {
-      return isSignedIn() &&
-             request.auth.uid == userId;
+      return isSignedIn()
+        && request.auth.uid == userId;
     }
 
-    // Validate the user's full name
+    // User profile validation.
+
     function isValidFullName(name) {
-      return name is string &&
-             name == name.trim() &&
-             name.size() >= 2 &&
-             name.size() <= 50;
+      return name is string
+        && name == name.trim()
+        && name.size() >= 2
+        && name.size() <= 50;
     }
 
-    // Validate user profile information
     function isValidUserProfile() {
-
       let data = request.resource.data;
 
       return data.keys().hasAll([
-               'fullName',
-               'email',
-               'createdAt'
-             ]) &&
-
-             data.keys().hasOnly([
-               'fullName',
-               'email',
-               'createdAt'
-             ]) &&
-
-             isValidFullName(data.fullName) &&
-
-             data.email is string &&
-
-             data.email == request.auth.token.email &&
-
-             data.createdAt is timestamp;
+          'fullName',
+          'email',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName',
+          'email',
+          'createdAt'
+        ])
+        && isValidFullName(data.fullName)
+        && data.email is string
+        && data.email == request.auth.token.email
+        && data.createdAt is timestamp;
     }
 
-    // Validate full name updates
     function isValidNameUpdate() {
-
       return request.resource.data
-               .diff(resource.data)
-               .affectedKeys()
-               .hasOnly(['fullName']);
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['fullName']);
     }
 
-    // Validate verified email updates
     function isValidEmailUpdate() {
-
       return request.resource.data
-               .diff(resource.data)
-               .affectedKeys()
-               .hasOnly(['email']) &&
-
-             request.resource.data.email
-               != resource.data.email &&
-
-             request.resource.data.email
-               == request.auth.token.email;
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['email'])
+        && request.resource.data.email
+          != resource.data.email
+        && request.resource.data.email
+          == request.auth.token.email;
     }
 
-    // Check whether the restaurant exists and is active
-    function isActiveRestaurant(restaurantId) {
-
-      return exists(
-               /databases/$(database)/documents/restaurants/$(restaurantId)
-             ) &&
-
-             get(
-               /databases/$(database)/documents/restaurants/$(restaurantId)
-             ).data.isActive == true;
-    }
-
-    // Check whether the customer has a valid profile
     function hasUserProfile() {
-
-      return isSignedIn() &&
-
-             exists(
-               /databases/$(database)/documents/users/$(request.auth.uid)
-             );
+      return isSignedIn()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        );
     }
 
-    // Check whether the review author name matches
-    // the authenticated customer's profile
+    // Restaurant validation.
+
+    function isActiveRestaurant(restaurantId) {
+      return exists(
+          /databases/$(database)/documents/restaurants/$(restaurantId)
+        )
+        && get(
+          /databases/$(database)/documents/restaurants/$(restaurantId)
+        ).data.isActive == true;
+    }
+
+    // Review validation.
+
     function isValidReviewAuthor(authorName) {
-
-      return hasUserProfile() &&
-
-             isValidFullName(authorName) &&
-
-             authorName == get(
-               /databases/$(database)/documents/users/$(request.auth.uid)
-             ).data.fullName;
+      return hasUserProfile()
+        && isValidFullName(authorName)
+        && authorName == get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.fullName;
     }
 
-    // Validate review rating
     function isValidRating(rating) {
-
-      return rating is int &&
-             rating >= 1 &&
-             rating <= 5;
+      return rating is int
+        && rating >= 1
+        && rating <= 5;
     }
 
-    // Validate review comment
     function isValidComment(comment) {
-
-      return comment is string &&
-             comment == comment.trim() &&
-             comment.size() >= 1 &&
-             comment.size() <= 500;
+      return comment is string
+        && comment == comment.trim()
+        && comment.size() >= 1
+        && comment.size() <= 500;
     }
 
-    // Validate complete review information
-    function isValidReviewData(restaurantId, reviewId) {
-
+    function isValidReviewData(
+      restaurantId,
+      reviewId
+    ) {
       let data = request.resource.data;
 
       return data.keys().hasAll([
-               'restaurantId',
-               'userId',
-               'authorName',
-               'rating',
-               'comment',
-               'createdAt',
-               'updatedAt'
-             ]) &&
-
-             data.keys().hasOnly([
-               'restaurantId',
-               'userId',
-               'authorName',
-               'rating',
-               'comment',
-               'createdAt',
-               'updatedAt'
-             ]) &&
-
-             data.restaurantId is string &&
-
-             data.restaurantId == restaurantId &&
-
-             data.userId is string &&
-
-             data.userId == reviewId &&
-
-             data.userId == request.auth.uid &&
-
-             isValidFullName(data.authorName) &&
-
-             isValidRating(data.rating) &&
-
-             isValidComment(data.comment) &&
-
-             data.createdAt is timestamp &&
-
-             data.updatedAt is timestamp &&
-
-             data.updatedAt >= data.createdAt;
+          'restaurantId',
+          'userId',
+          'authorName',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'restaurantId',
+          'userId',
+          'authorName',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.restaurantId is string
+        && data.restaurantId == restaurantId
+        && data.userId is string
+        && data.userId == reviewId
+        && data.userId == request.auth.uid
+        && isValidFullName(data.authorName)
+        && isValidRating(data.rating)
+        && isValidComment(data.comment)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt >= data.createdAt;
     }
 
-    // Validate a new review
     function isValidReviewCreation(
       restaurantId,
       reviewId
     ) {
-
       return isValidReviewData(
-               restaurantId,
-               reviewId
-             ) &&
-
-             isValidReviewAuthor(
-               request.resource.data.authorName
-             ) &&
-
-             request.resource.data.createdAt
-               == request.time &&
-
-             request.resource.data.updatedAt
-               == request.time;
+          restaurantId,
+          reviewId
+        )
+        && isValidReviewAuthor(
+          request.resource.data.authorName
+        )
+        && request.resource.data.createdAt
+          == request.time
+        && request.resource.data.updatedAt
+          == request.time;
     }
 
-    // Validate existing review updates
     function isValidReviewUpdate(
       restaurantId,
       reviewId
     ) {
-
       return isValidReviewData(
-               restaurantId,
-               reviewId
-             ) &&
-
-             resource.data.userId
-               == request.auth.uid &&
-
-             request.resource.data
-               .diff(resource.data)
-               .affectedKeys()
-               .hasOnly([
-                 'rating',
-                 'comment',
-                 'updatedAt'
-               ]) &&
-
-             request.resource.data.updatedAt
-               == request.time;
+          restaurantId,
+          reviewId
+        )
+        && resource.data.userId
+          == request.auth.uid
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'rating',
+            'comment',
+            'updatedAt'
+          ])
+        && request.resource.data.updatedAt
+          == request.time;
     }
 
-    // User profile security
+    // Favorite validation.
+
+    function isValidFavoriteData(restaurantId) {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'restaurantId',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'restaurantId',
+          'createdAt'
+        ])
+        && data.restaurantId is string
+        && data.restaurantId == restaurantId
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // User profile security rules.
+
     match /users/{userId} {
 
-      // Allow users to retrieve only their own profile
       allow get: if isOwner(userId);
 
-      // Prevent access to the complete user collection
       allow list: if false;
 
-      // Allow profile creation during registration
-      allow create: if isOwner(userId) &&
-                       isValidUserProfile() &&
-                       request.resource.data.createdAt
-                         == request.time;
+      allow create: if isOwner(userId)
+        && isValidUserProfile()
+        && request.resource.data.createdAt
+          == request.time;
 
-      // Allow verified profile updates
-      allow update: if isOwner(userId) &&
-                       isEmailVerified() &&
-                       isValidUserProfile() &&
-                       (
-                         isValidNameUpdate() ||
-                         isValidEmailUpdate()
-                       );
+      allow update: if isOwner(userId)
+        && isEmailVerified()
+        && isValidUserProfile()
+        && (
+          isValidNameUpdate()
+          || isValidEmailUpdate()
+        );
 
-      // Prevent client-side profile deletion
       allow delete: if false;
-    }
 
-    // Restaurant security
-    match /restaurants/{restaurantId} {
+      // Customer favorites security rules.
 
-      // Only verified customers can access restaurants
-      allow read: if isEmailVerified();
+      match /favorites/{restaurantId} {
 
-      // Prevent unauthorised restaurant modifications
-      allow create, update, delete: if false;
+        allow get, list: if isOwner(userId)
+          && isEmailVerified();
 
-      // Restaurant reviews subcollection
-      match /reviews/{reviewId} {
+        allow create: if isOwner(userId)
+          && isEmailVerified()
+          && hasUserProfile()
+          && isActiveRestaurant(restaurantId)
+          && isValidFavoriteData(restaurantId);
 
-        // Allow verified customers to read reviews
-        // for active restaurants
-        allow read: if isEmailVerified() &&
-                       isActiveRestaurant(restaurantId);
+        allow update: if false;
 
-        // Allow customers to create their own review
-        allow create: if isEmailVerified() &&
-                         isOwner(reviewId) &&
-                         isActiveRestaurant(restaurantId) &&
-                         isValidReviewCreation(
-                           restaurantId,
-                           reviewId
-                         );
-
-        // Allow customers to update only their own review
-        allow update: if isEmailVerified() &&
-                         isOwner(reviewId) &&
-                         isActiveRestaurant(restaurantId) &&
-                         isValidReviewUpdate(
-                           restaurantId,
-                           reviewId
-                         );
-
-        // Allow customers to delete only their own review
-        allow delete: if isEmailVerified() &&
-                         isOwner(reviewId) &&
-                         isActiveRestaurant(restaurantId) &&
-                         resource.data.userId
-                           == request.auth.uid &&
-                         resource.data.restaurantId
-                           == restaurantId;
+        allow delete: if isOwner(userId)
+          && isEmailVerified();
       }
     }
 
-    // Deny access to all other documents
+    // Restaurant security rules.
+
+    match /restaurants/{restaurantId} {
+
+      allow read: if isEmailVerified();
+
+      allow create, update, delete: if false;
+
+      // Restaurant review security rules.
+
+      match /reviews/{reviewId} {
+
+        allow read: if isEmailVerified()
+          && isActiveRestaurant(restaurantId);
+
+        allow create: if isEmailVerified()
+          && isOwner(reviewId)
+          && isActiveRestaurant(restaurantId)
+          && isValidReviewCreation(
+            restaurantId,
+            reviewId
+          );
+
+        allow update: if isEmailVerified()
+          && isOwner(reviewId)
+          && isActiveRestaurant(restaurantId)
+          && isValidReviewUpdate(
+            restaurantId,
+            reviewId
+          );
+
+        allow delete: if isEmailVerified()
+          && isOwner(reviewId)
+          && isActiveRestaurant(restaurantId)
+          && resource.data.userId
+            == request.auth.uid
+          && resource.data.restaurantId
+            == restaurantId;
+      }
+    }
+
+    // Deny all other database access.
+
     match /{document=**} {
       allow read, write: if false;
     }

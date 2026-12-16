@@ -7,11 +7,13 @@ import '../../models/restaurant_model.dart';
 import '../../repositories/restaurant_repository.dart';
 import '../../services/location_service.dart';
 import '../../utils/distance_calculator.dart';
+import '../../viewmodels/favorite_viewmodel.dart';
 import '../../viewmodels/restaurant_viewmodel.dart';
+import '../../widgets/favorite_restaurant_card.dart';
 import '../../widgets/restaurant_card.dart';
 import 'restaurant_details_screen.dart';
 
-// Store a restaurant with its calculated distance
+// Store a restaurant with its calculated distance.
 class _NearbyRestaurant {
   final RestaurantModel restaurant;
   final double distanceKm;
@@ -25,11 +27,13 @@ class _NearbyRestaurant {
 class NearbyRestaurantsScreen extends StatefulWidget {
   final LocationService? locationService;
   final RestaurantRepository? restaurantRepository;
+  final FavoriteViewModel? favoriteViewModel;
 
   const NearbyRestaurantsScreen({
     super.key,
     this.locationService,
     this.restaurantRepository,
+    this.favoriteViewModel,
   });
 
   @override
@@ -78,7 +82,7 @@ class _NearbyRestaurantsScreenState
     super.dispose();
   }
 
-  // Retrieve the user's current location
+  // Retrieve the user's current location.
   Future<void> _getCurrentLocation() async {
     if (_isLocating) return;
 
@@ -118,7 +122,7 @@ class _NearbyRestaurantsScreenState
     }
   }
 
-  // Calculate and filter nearby restaurants
+  // Calculate and filter nearby restaurants.
   List<_NearbyRestaurant> _getNearbyRestaurants() {
     final position = _currentPosition;
 
@@ -168,7 +172,7 @@ class _NearbyRestaurantsScreenState
       }
     }
 
-    // Sort from nearest to farthest restaurant
+    // Sort from nearest to farthest restaurant.
     nearbyRestaurants.sort((a, b) {
       final comparison =
       a.distanceKm.compareTo(b.distanceKm);
@@ -185,7 +189,7 @@ class _NearbyRestaurantsScreenState
     return nearbyRestaurants;
   }
 
-  // Open the selected restaurant details
+  // Open the selected restaurant details.
   void _openRestaurantDetails(
       RestaurantModel restaurant,
       ) {
@@ -200,7 +204,7 @@ class _NearbyRestaurantsScreenState
     );
   }
 
-  // Display the nearby restaurant welcome banner
+  // Display the nearby restaurant welcome banner.
   Widget _buildWelcomeBanner() {
     return Container(
       width: double.infinity,
@@ -245,7 +249,7 @@ class _NearbyRestaurantsScreenState
     );
   }
 
-  // Display location status and request button
+  // Display location status and request button.
   Widget _buildLocationSection() {
     final hasLocation = _currentPosition != null;
 
@@ -334,7 +338,6 @@ class _NearbyRestaurantsScreenState
               onPressed: _isLocating
                   ? null
                   : _getCurrentLocation,
-
               icon: _isLocating
                   ? const SizedBox(
                 width: 18,
@@ -346,7 +349,6 @@ class _NearbyRestaurantsScreenState
                   : const Icon(
                 Icons.my_location_rounded,
               ),
-
               label: Text(
                 _isLocating
                     ? 'Getting Location...'
@@ -373,7 +375,7 @@ class _NearbyRestaurantsScreenState
     );
   }
 
-  // Display available search radius options
+  // Display available search radius options.
   Widget _buildRadiusSelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -400,22 +402,16 @@ class _NearbyRestaurantsScreenState
               label: Text(
                 '${radius.toStringAsFixed(0)} km',
               ),
-
               selected: selected,
-
               showCheckmark: false,
-
               selectedColor: AppColors.primary,
-
               backgroundColor: AppColors.surface,
-
               labelStyle: TextStyle(
                 color: AppColors.textPrimary,
                 fontWeight: selected
                     ? FontWeight.bold
                     : FontWeight.normal,
               ),
-
               onSelected: (_) {
                 setState(() {
                   _selectedRadius = radius;
@@ -428,7 +424,7 @@ class _NearbyRestaurantsScreenState
     );
   }
 
-  // Display an empty or error state
+  // Display an empty or error state.
   Widget _buildMessage({
     required IconData icon,
     required String title,
@@ -478,11 +474,9 @@ class _NearbyRestaurantsScreenState
                 _restaurantViewModel
                     .refreshRestaurants();
               },
-
               icon: const Icon(
                 Icons.refresh_rounded,
               ),
-
               label: const Text('Try Again'),
             ),
           ],
@@ -491,7 +485,37 @@ class _NearbyRestaurantsScreenState
     );
   }
 
-  // Display nearby restaurant results
+  // Display a restaurant card with shared favorites state.
+  Widget _buildNearbyRestaurantCard(
+      _NearbyRestaurant item,
+      ) {
+    final favoriteViewModel =
+        widget.favoriteViewModel;
+
+    // Preserve compatibility when favorites are not supplied.
+    if (favoriteViewModel == null) {
+      return RestaurantCard(
+        key: ValueKey(item.restaurant.id),
+        restaurant: item.restaurant,
+        distanceKm: item.distanceKm,
+        onTap: () {
+          _openRestaurantDetails(item.restaurant);
+        },
+      );
+    }
+
+    return FavoriteRestaurantCard(
+      key: ValueKey(item.restaurant.id),
+      restaurant: item.restaurant,
+      favoriteViewModel: favoriteViewModel,
+      distanceKm: item.distanceKm,
+      onTap: () {
+        _openRestaurantDetails(item.restaurant);
+      },
+    );
+  }
+
+  // Display nearby restaurant results.
   Widget _buildNearbyResults() {
     if (_isLocating) {
       return const Padding(
@@ -613,16 +637,10 @@ class _NearbyRestaurantsScreenState
               runSpacing: spacing,
               children: nearbyRestaurants.map((item) {
                 return SizedBox(
+                  key: ValueKey(item.restaurant.id),
                   width: cardWidth,
-                  child: RestaurantCard(
-                    key: ValueKey(item.restaurant.id),
-                    restaurant: item.restaurant,
-                    distanceKm: item.distanceKm,
-                    onTap: () {
-                      _openRestaurantDetails(
-                        item.restaurant,
-                      );
-                    },
+                  child: _buildNearbyRestaurantCard(
+                    item,
                   ),
                 );
               }).toList(),
