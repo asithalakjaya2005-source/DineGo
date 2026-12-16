@@ -1,9 +1,11 @@
+
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_colors.dart';
 import '../models/restaurant_model.dart';
 import '../models/review_model.dart';
 import 'restaurant_rating_badge.dart';
+import 'restaurant_opening_status.dart';
 
 class RestaurantCard extends StatelessWidget {
   final RestaurantModel restaurant;
@@ -161,6 +163,19 @@ class RestaurantCard extends StatelessWidget {
     );
   }
 
+  // Display restaurant opening status and hours
+  Widget _buildOpeningStatus() {
+    return RestaurantOpeningStatusWidget(
+      key: ValueKey(
+        'opening_status_${restaurant.id}',
+      ),
+
+      restaurant: restaurant,
+
+      showHours: true,
+    );
+  }
+
   // Display the restaurant distance
   Widget _buildDistance() {
     return Row(
@@ -288,6 +303,11 @@ class RestaurantCard extends StatelessWidget {
                     _buildRating(),
                   ],
                 ),
+
+                const SizedBox(height: 12),
+
+                // Opening status and opening hours
+                _buildOpeningStatus(),
 
                 const SizedBox(height: 14),
 

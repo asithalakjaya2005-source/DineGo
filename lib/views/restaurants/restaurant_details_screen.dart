@@ -1,9 +1,11 @@
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../models/restaurant_model.dart';
 import '../../repositories/restaurant_repository.dart';
 import '../../widgets/restaurant_reviews_section.dart';
+import '../../widgets/restaurant_opening_status.dart';
 
 class RestaurantDetailsScreen extends StatefulWidget {
   final RestaurantModel restaurant;
@@ -220,6 +222,147 @@ class _RestaurantDetailsScreenState
     );
   }
 
+  // Display an opening hours information row
+  Widget _buildOpeningHoursRow({
+    required String label,
+    required String value,
+    required IconData icon,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+
+      children: [
+        Icon(
+          icon,
+          size: 19,
+          color: AppColors.primaryDark,
+        ),
+
+        const SizedBox(width: 8),
+
+        Expanded(
+          child: Text(
+            label,
+
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+
+        const SizedBox(width: 12),
+
+        Flexible(
+          child: Text(
+            value,
+
+            textAlign: TextAlign.end,
+
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Display restaurant opening hours and current status
+  Widget _buildOpeningHoursSection(
+      RestaurantModel restaurant,
+      ) {
+    return _buildSection(
+      title: 'Opening Hours',
+
+      icon: Icons.access_time_rounded,
+
+      child: Column(
+        crossAxisAlignment:
+        CrossAxisAlignment.start,
+
+        children: [
+          // Automatically updated opening status
+          RestaurantOpeningStatusWidget(
+            key: ValueKey(
+              'details_opening_${restaurant.id}',
+            ),
+
+            restaurant: restaurant,
+
+            showHours: false,
+          ),
+
+          const SizedBox(height: 16),
+
+          if (restaurant.hasOpeningHours) ...[
+            const Divider(),
+
+            const SizedBox(height: 10),
+
+            _buildOpeningHoursRow(
+              label: 'Opening Time',
+              value: restaurant.formattedOpeningTime,
+              icon: Icons.wb_sunny_outlined,
+            ),
+
+            const SizedBox(height: 16),
+
+            _buildOpeningHoursRow(
+              label: 'Closing Time',
+              value: restaurant.formattedClosingTime,
+              icon: Icons.nights_stay_outlined,
+            ),
+
+            const SizedBox(height: 10),
+
+            const Divider(),
+
+            const SizedBox(height: 8),
+
+            const Row(
+              crossAxisAlignment:
+              CrossAxisAlignment.start,
+
+              children: [
+                Icon(
+                  Icons.calendar_today_outlined,
+                  size: 17,
+                  color: AppColors.textSecondary,
+                ),
+
+                SizedBox(width: 8),
+
+                Expanded(
+                  child: Text(
+                    'Open daily · Sri Lanka Time',
+
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            const Text(
+              'Opening hours are currently not available.',
+
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   // Display the restaurant description
   Widget _buildAboutSection(
       RestaurantModel restaurant,
@@ -365,6 +508,11 @@ class _RestaurantDetailsScreenState
               ),
 
               const SizedBox(height: 24),
+
+              // Restaurant opening hours and status
+              _buildOpeningHoursSection(restaurant),
+
+              const SizedBox(height: 18),
 
               // Restaurant description
               _buildAboutSection(restaurant),
