@@ -1,6 +1,6 @@
-
 import 'package:flutter/material.dart';
 
+import '../../widgets/restaurant_contact_section.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/restaurant_model.dart';
 import '../../repositories/restaurant_repository.dart';
@@ -26,8 +26,7 @@ class RestaurantDetailsScreen extends StatefulWidget {
       _RestaurantDetailsScreenState();
 }
 
-class _RestaurantDetailsScreenState
-    extends State<RestaurantDetailsScreen> {
+class _RestaurantDetailsScreenState extends State<RestaurantDetailsScreen> {
   late final RestaurantRepository _repository;
 
   late Stream<RestaurantModel?> _restaurantStream;
@@ -36,20 +35,15 @@ class _RestaurantDetailsScreenState
   void initState() {
     super.initState();
 
-    _repository =
-        widget.repository ?? RestaurantRepository();
+    _repository = widget.repository ?? RestaurantRepository();
 
-    _restaurantStream = _repository.watchRestaurantById(
-      widget.restaurant.id,
-    );
+    _restaurantStream = _repository.watchRestaurantById(widget.restaurant.id);
   }
 
   // Restart real-time restaurant monitoring
   void _refreshRestaurant() {
     setState(() {
-      _restaurantStream = _repository.watchRestaurantById(
-        widget.restaurant.id,
-      );
+      _restaurantStream = _repository.watchRestaurantById(widget.restaurant.id);
     });
   }
 
@@ -88,9 +82,7 @@ class _RestaurantDetailsScreenState
   }
 
   // Display the restaurant image
-  Widget _buildRestaurantImage(
-      RestaurantModel restaurant,
-      ) {
+  Widget _buildRestaurantImage(RestaurantModel restaurant) {
     if (!restaurant.hasImage) {
       return _buildImagePlaceholder();
     }
@@ -103,11 +95,7 @@ class _RestaurantDetailsScreenState
 
       fit: BoxFit.cover,
 
-      loadingBuilder: (
-          context,
-          child,
-          loadingProgress,
-          ) {
+      loadingBuilder: (context, child, loadingProgress) {
         if (loadingProgress == null) {
           return child;
         }
@@ -119,32 +107,21 @@ class _RestaurantDetailsScreenState
           color: AppColors.background,
 
           child: const Center(
-            child: CircularProgressIndicator(
-              color: AppColors.primary,
-            ),
+            child: CircularProgressIndicator(color: AppColors.primary),
           ),
         );
       },
 
-      errorBuilder: (
-          context,
-          error,
-          stackTrace,
-          ) {
+      errorBuilder: (context, error, stackTrace) {
         return _buildImagePlaceholder();
       },
     );
   }
 
   // Display category information
-  Widget _buildCategory(
-      RestaurantModel restaurant,
-      ) {
+  Widget _buildCategory(RestaurantModel restaurant) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 8,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
 
       decoration: BoxDecoration(
         color: const Color(0xFFFFEDD5),
@@ -177,25 +154,18 @@ class _RestaurantDetailsScreenState
 
       color: AppColors.surface,
 
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
 
       child: Padding(
         padding: const EdgeInsets.all(20),
 
         child: Column(
-          crossAxisAlignment:
-          CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.start,
 
           children: [
             Row(
               children: [
-                Icon(
-                  icon,
-                  color: AppColors.primaryDark,
-                  size: 25,
-                ),
+                Icon(icon, color: AppColors.primaryDark, size: 25),
 
                 const SizedBox(width: 10),
 
@@ -232,11 +202,7 @@ class _RestaurantDetailsScreenState
       crossAxisAlignment: CrossAxisAlignment.start,
 
       children: [
-        Icon(
-          icon,
-          size: 19,
-          color: AppColors.primaryDark,
-        ),
+        Icon(icon, size: 19, color: AppColors.primaryDark),
 
         const SizedBox(width: 8),
 
@@ -271,24 +237,19 @@ class _RestaurantDetailsScreenState
   }
 
   // Display restaurant opening hours and current status
-  Widget _buildOpeningHoursSection(
-      RestaurantModel restaurant,
-      ) {
+  Widget _buildOpeningHoursSection(RestaurantModel restaurant) {
     return _buildSection(
       title: 'Opening Hours',
 
       icon: Icons.access_time_rounded,
 
       child: Column(
-        crossAxisAlignment:
-        CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
 
         children: [
           // Automatically updated opening status
           RestaurantOpeningStatusWidget(
-            key: ValueKey(
-              'details_opening_${restaurant.id}',
-            ),
+            key: ValueKey('details_opening_${restaurant.id}'),
 
             restaurant: restaurant,
 
@@ -323,8 +284,7 @@ class _RestaurantDetailsScreenState
             const SizedBox(height: 8),
 
             const Row(
-              crossAxisAlignment:
-              CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
 
               children: [
                 Icon(
@@ -364,9 +324,7 @@ class _RestaurantDetailsScreenState
   }
 
   // Display the restaurant description
-  Widget _buildAboutSection(
-      RestaurantModel restaurant,
-      ) {
+  Widget _buildAboutSection(RestaurantModel restaurant) {
     return _buildSection(
       title: 'About Restaurant',
 
@@ -387,17 +345,14 @@ class _RestaurantDetailsScreenState
   }
 
   // Display restaurant location information
-  Widget _buildLocationSection(
-      RestaurantModel restaurant,
-      ) {
+  Widget _buildLocationSection(RestaurantModel restaurant) {
     return _buildSection(
       title: 'Location',
 
       icon: Icons.location_on_outlined,
 
       child: Column(
-        crossAxisAlignment:
-        CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
 
         children: [
           const Text(
@@ -426,9 +381,7 @@ class _RestaurantDetailsScreenState
   }
 
   // Display real-time restaurant ratings and reviews
-  Widget _buildReviewsSection(
-      RestaurantModel restaurant,
-      ) {
+  Widget _buildReviewsSection(RestaurantModel restaurant) {
     // Allow an alternative review widget for testing
     final reviewsBuilder = widget.reviewsBuilder;
 
@@ -437,9 +390,7 @@ class _RestaurantDetailsScreenState
     }
 
     return RestaurantReviewsSection(
-      key: ValueKey(
-        'reviews_${restaurant.id}',
-      ),
+      key: ValueKey('reviews_${restaurant.id}'),
 
       restaurantId: restaurant.id,
 
@@ -448,34 +399,25 @@ class _RestaurantDetailsScreenState
   }
 
   // Display complete restaurant information
-  Widget _buildRestaurantContent(
-      RestaurantModel restaurant,
-      ) {
+  Widget _buildRestaurantContent(RestaurantModel restaurant) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
 
-      keyboardDismissBehavior:
-      ScrollViewKeyboardDismissBehavior.onDrag,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
 
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: 900,
-          ),
+          constraints: const BoxConstraints(maxWidth: 900),
 
           child: Column(
-            crossAxisAlignment:
-            CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
 
             children: [
               // Restaurant image
               ClipRRect(
-                borderRadius:
-                BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(22),
 
-                child: _buildRestaurantImage(
-                  restaurant,
-                ),
+                child: _buildRestaurantImage(restaurant),
               ),
 
               const SizedBox(height: 24),
@@ -499,12 +441,9 @@ class _RestaurantDetailsScreenState
                 spacing: 16,
                 runSpacing: 12,
 
-                crossAxisAlignment:
-                WrapCrossAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
 
-                children: [
-                  _buildCategory(restaurant),
-                ],
+                children: [_buildCategory(restaurant)],
               ),
 
               const SizedBox(height: 24),
@@ -521,6 +460,14 @@ class _RestaurantDetailsScreenState
 
               // Restaurant location
               _buildLocationSection(restaurant),
+
+              const SizedBox(height: 18),
+
+              // Restaurant contact information and directions
+              RestaurantContactSection(
+                key: ValueKey('contact_${restaurant.id}'),
+                restaurant: restaurant,
+              ),
 
               const SizedBox(height: 24),
 
@@ -550,11 +497,7 @@ class _RestaurantDetailsScreenState
           mainAxisSize: MainAxisSize.min,
 
           children: [
-            Icon(
-              icon,
-              size: 75,
-              color: AppColors.primary,
-            ),
+            Icon(icon, size: 75, color: AppColors.primary),
 
             const SizedBox(height: 20),
 
@@ -589,13 +532,9 @@ class _RestaurantDetailsScreenState
               ElevatedButton.icon(
                 onPressed: _refreshRestaurant,
 
-                icon: const Icon(
-                  Icons.refresh_rounded,
-                ),
+                icon: const Icon(Icons.refresh_rounded),
 
-                label: const Text(
-                  'Try Again',
-                ),
+                label: const Text('Try Again'),
               ),
 
             TextButton(
@@ -603,9 +542,7 @@ class _RestaurantDetailsScreenState
                 Navigator.pop(context);
               },
 
-              child: const Text(
-                'Back to Restaurants',
-              ),
+              child: const Text('Back to Restaurants'),
             ),
           ],
         ),
@@ -619,9 +556,7 @@ class _RestaurantDetailsScreenState
       backgroundColor: AppColors.background,
 
       appBar: AppBar(
-        title: const Text(
-          'Restaurant Details',
-        ),
+        title: const Text('Restaurant Details'),
 
         actions: [
           IconButton(
@@ -629,9 +564,7 @@ class _RestaurantDetailsScreenState
 
             onPressed: _refreshRestaurant,
 
-            icon: const Icon(
-              Icons.refresh_rounded,
-            ),
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
@@ -649,7 +582,7 @@ class _RestaurantDetailsScreenState
                 title: 'Unable to Load Restaurant',
 
                 message:
-                'Please check your connection '
+                    'Please check your connection '
                     'and try again.',
 
                 showRetry: true,
@@ -657,27 +590,23 @@ class _RestaurantDetailsScreenState
             }
 
             // Display loading state
-            if (snapshot.connectionState ==
-                ConnectionState.waiting) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
-                child: CircularProgressIndicator(
-                  color: AppColors.primary,
-                ),
+                child: CircularProgressIndicator(color: AppColors.primary),
               );
             }
 
             final restaurant = snapshot.data;
 
             // Handle deleted or inactive restaurants
-            if (restaurant == null ||
-                !restaurant.isActive) {
+            if (restaurant == null || !restaurant.isActive) {
               return _buildMessageState(
                 icon: Icons.restaurant_menu_rounded,
 
                 title: 'Restaurant Unavailable',
 
                 message:
-                'This restaurant is currently '
+                    'This restaurant is currently '
                     'unavailable.',
 
                 showRetry: true,
@@ -685,9 +614,7 @@ class _RestaurantDetailsScreenState
             }
 
             // Display restaurant details and reviews
-            return _buildRestaurantContent(
-              restaurant,
-            );
+            return _buildRestaurantContent(restaurant);
           },
         ),
       ),

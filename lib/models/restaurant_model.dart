@@ -23,6 +23,12 @@ class RestaurantModel {
   final String openingTime;
   final String closingTime;
 
+  // Restaurant contact information
+  final String phoneNumber;
+  final String whatsappNumber;
+  final String email;
+  final String websiteUrl;
+
   const RestaurantModel({
     required this.id,
     required this.name,
@@ -37,6 +43,10 @@ class RestaurantModel {
     required this.isActive,
     this.openingTime = '',
     this.closingTime = '',
+    this.phoneNumber = '',
+    this.whatsappNumber = '',
+    this.email = '',
+    this.websiteUrl = '',
   });
 
   // Convert a Firestore document into a restaurant object
@@ -57,6 +67,11 @@ class RestaurantModel {
     );
   }
 
+  // Safely read optional string fields
+  static String _readString(dynamic value) {
+    return value is String ? value.trim() : '';
+  }
+
   // Convert restaurant data into a model
   factory RestaurantModel.fromMap(
       String id,
@@ -74,12 +89,14 @@ class RestaurantModel {
       reviewCount: data['reviewCount'] as int,
       imageUrl: data['imageUrl'] as String,
       isActive: data['isActive'] as bool,
-      openingTime: data['openingTime'] is String
-          ? data['openingTime'] as String
-          : '',
-      closingTime: data['closingTime'] is String
-          ? data['closingTime'] as String
-          : '',
+
+      openingTime: _readString(data['openingTime']),
+      closingTime: _readString(data['closingTime']),
+
+      phoneNumber: _readString(data['phoneNumber']),
+      whatsappNumber: _readString(data['whatsappNumber']),
+      email: _readString(data['email']),
+      websiteUrl: _readString(data['websiteUrl']),
     );
   }
 
@@ -218,4 +235,114 @@ class RestaurantModel {
 
     return '$formattedOpeningTime - $formattedClosingTime';
   }
+
+  // Normalize a phone number into international format
+  static String _normalizePhoneNumber(String value) {
+    final cleaned = value.trim().replaceAll(
+      RegExp(r'[\s()-]'),
+      '',
+    );
+
+    if (!RegExp(r'^\+?[0-9]+$').hasMatch(cleaned)) {
+      return '';
+    }
+
+    String normalized = cleaned;
+
+    // Convert international dialing prefix
+    if (normalized.startsWith('00')) {
+      normalized = '+${normalized.substring(2)}';
+    }
+
+    // Convert Sri Lankan local numbers
+    if (RegExp(r'^0[0-9]{9}$').hasMatch(normalized)) {
+      normalized = '+94${normalized.substring(1)}';
+    }
+
+    // Accept Sri Lankan country code without plus sign
+    if (RegExp(r'^94[0-9]{9}$').hasMatch(normalized)) {
+      normalized = '+$normalized';
+    }
+
+    // Validate international phone number format
+    if (!RegExp(r'^\+[1-9][0-9]{7,14}$')
+        .hasMatch(normalized)) {
+      return '';
+    }
+
+    // Validate Sri Lankan number length
+    if (normalized.startsWith('+94') &&
+        !RegExp(r'^\+94[1-9][0-9]{8}$')
+            .hasMatch(normalized)) {
+      return '';
+    }
+
+    return normalized;
+  }
+
+  // Return the normalized restaurant phone number
+  String get normalizedPhoneNumber =>
+      _normalizePhoneNumber(phoneNumber);
+
+  // Return the normalized WhatsApp number
+  String get normalizedWhatsappNumber =>
+      _normalizePhoneNumber(whatsappNumber);
+
+  // Check phone number availability
+  bool get hasPhoneNumber =>
+      normalizedPhoneNumber.isNotEmpty;
+
+  // Check WhatsApp number availability
+  bool get hasWhatsappNumber =>
+      normalizedWhatsappNumber.isNotEmpty;
+
+  // WhatsApp requires digits without the plus sign
+  String get whatsappInternationalNumber {
+    if (!hasWhatsappNumber) {
+      return '';
+    }
+
+    return normalizedWhatsappNumber.substring(1);
+  }
+
+  // Validate restaurant email address format
+  bool get hasEmail {
+    final value = email.trim();
+
+    return RegExp(
+      r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+'
+      r'(?:\.[A-Za-z0-9\-]+)+$',
+    ).hasMatch(value);
+  }
+
+  // Validate restaurant website URL
+  bool get hasWebsite {
+    final uri = Uri.tryParse(websiteUrl.trim());
+
+    if (uri == null) {
+      return false;
+    }
+
+    return (uri.scheme == 'https' ||
+        uri.scheme == 'http') &&
+        uri.hasAuthority &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
+  // Check whether any contact information is available
+  bool get hasContactInformation =>
+      hasPhoneNumber ||
+          hasWhatsappNumber ||
+          hasEmail ||
+          hasWebsite;
+
+  // Validate restaurant location coordinates
+  bool get hasValidLocation =>
+      latitude.isFinite &&
+          longitude.isFinite &&
+          latitude >= -90 &&
+          latitude <= 90 &&
+          longitude >= -180 &&
+          longitude <= 180;
 }
