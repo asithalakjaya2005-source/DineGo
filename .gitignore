@@ -46,3 +46,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase security testing dependencies and logs
+/security_tests/node_modules/
+/security_tests/coverage/
+/security_tests/firebase-debug*.log
+/security_tests/firestore-debug.log
+/security_tests/ui-debug.log

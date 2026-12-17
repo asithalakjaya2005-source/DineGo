@@ -1,11 +1,6 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum RestaurantOpeningStatus {
-  open,
-  closed,
-  unknown,
-}
+enum RestaurantOpeningStatus { open, closed, unknown }
 
 class RestaurantModel {
   final String id;
@@ -51,20 +46,15 @@ class RestaurantModel {
 
   // Convert a Firestore document into a restaurant object
   factory RestaurantModel.fromFirestore(
-      DocumentSnapshot<Map<String, dynamic>> document,
-      ) {
+    DocumentSnapshot<Map<String, dynamic>> document,
+  ) {
     final data = document.data();
 
     if (data == null) {
-      throw StateError(
-        'Restaurant document does not exist.',
-      );
+      throw StateError('Restaurant document does not exist.');
     }
 
-    return RestaurantModel.fromMap(
-      document.id,
-      data,
-    );
+    return RestaurantModel.fromMap(document.id, data);
   }
 
   // Safely read optional string fields
@@ -73,10 +63,7 @@ class RestaurantModel {
   }
 
   // Convert restaurant data into a model
-  factory RestaurantModel.fromMap(
-      String id,
-      Map<String, dynamic> data,
-      ) {
+  factory RestaurantModel.fromMap(String id, Map<String, dynamic> data) {
     return RestaurantModel(
       id: id,
       name: data['name'] as String,
@@ -100,6 +87,39 @@ class RestaurantModel {
     );
   }
 
+  // Convert restaurant information for Firestore creation
+  Map<String, dynamic> toCreateMap() {
+    return {
+      ...toUpdateMap(),
+
+      'rating': 0.0,
+      'reviewCount': 0,
+      'isActive': isActive,
+      'openingTime': openingTime.trim(),
+      'closingTime': closingTime.trim(),
+    };
+  }
+
+  // Convert editable restaurant information for Firestore
+  Map<String, dynamic> toUpdateMap() {
+    return {
+      'name': name.trim(),
+      'description': description.trim(),
+      'category': category.trim(),
+      'address': address.trim(),
+
+      'latitude': latitude,
+      'longitude': longitude,
+
+      'imageUrl': imageUrl.trim(),
+
+      'phoneNumber': phoneNumber.trim(),
+      'whatsappNumber': whatsappNumber.trim(),
+      'email': email.trim(),
+      'websiteUrl': websiteUrl.trim(),
+    };
+  }
+
   // Check restaurant image availability
   bool get hasImage => imageUrl.trim().isNotEmpty;
 
@@ -107,16 +127,13 @@ class RestaurantModel {
   bool get hasReviews => reviewCount > 0;
 
   // Format restaurant rating
-  String get formattedRating =>
-      hasReviews ? rating.toStringAsFixed(1) : 'New';
+  String get formattedRating => hasReviews ? rating.toStringAsFixed(1) : 'New';
 
   // Convert HH:mm time into minutes
   static int? _timeToMinutes(String value) {
     final time = value.trim();
 
-    final pattern = RegExp(
-      r'^([01]\d|2[0-3]):([0-5]\d)$',
-    );
+    final pattern = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$');
 
     final match = pattern.firstMatch(time);
 
@@ -135,15 +152,11 @@ class RestaurantModel {
     final opening = _timeToMinutes(openingTime);
     final closing = _timeToMinutes(closingTime);
 
-    return opening != null &&
-        closing != null &&
-        opening != closing;
+    return opening != null && closing != null && opening != closing;
   }
 
   // Calculate restaurant status using Sri Lanka time
-  RestaurantOpeningStatus openingStatusAt(
-      DateTime dateTime,
-      ) {
+  RestaurantOpeningStatus openingStatusAt(DateTime dateTime) {
     if (!isActive) {
       return RestaurantOpeningStatus.closed;
     }
@@ -156,8 +169,7 @@ class RestaurantModel {
       const Duration(hours: 5, minutes: 30),
     );
 
-    final currentMinutes =
-        (sriLankaTime.hour * 60) + sriLankaTime.minute;
+    final currentMinutes = (sriLankaTime.hour * 60) + sriLankaTime.minute;
 
     final opening = _timeToMinutes(openingTime)!;
     final closing = _timeToMinutes(closingTime)!;
@@ -166,12 +178,10 @@ class RestaurantModel {
 
     if (opening < closing) {
       // Restaurant opens and closes on the same day
-      isOpen = currentMinutes >= opening &&
-          currentMinutes < closing;
+      isOpen = currentMinutes >= opening && currentMinutes < closing;
     } else {
       // Restaurant closes after midnight
-      isOpen = currentMinutes >= opening ||
-          currentMinutes < closing;
+      isOpen = currentMinutes >= opening || currentMinutes < closing;
     }
 
     return isOpen
@@ -180,12 +190,10 @@ class RestaurantModel {
   }
 
   // Get the current restaurant opening status
-  RestaurantOpeningStatus get openingStatus =>
-      openingStatusAt(DateTime.now());
+  RestaurantOpeningStatus get openingStatus => openingStatusAt(DateTime.now());
 
   // Check whether the restaurant is currently open
-  bool get isOpenNow =>
-      openingStatus == RestaurantOpeningStatus.open;
+  bool get isOpenNow => openingStatus == RestaurantOpeningStatus.open;
 
   // Get the opening status text
   String get openingStatusText {
@@ -213,6 +221,7 @@ class RestaurantModel {
     final minutes = totalMinutes % 60;
 
     final period = hours >= 12 ? 'PM' : 'AM';
+
     final displayHour = hours % 12 == 0 ? 12 : hours % 12;
 
     return '${displayHour.toString().padLeft(2, '0')}:'
@@ -220,12 +229,10 @@ class RestaurantModel {
   }
 
   // Format the restaurant opening time
-  String get formattedOpeningTime =>
-      _formatTime(openingTime);
+  String get formattedOpeningTime => _formatTime(openingTime);
 
   // Format the restaurant closing time
-  String get formattedClosingTime =>
-      _formatTime(closingTime);
+  String get formattedClosingTime => _formatTime(closingTime);
 
   // Display complete opening hours
   String get formattedOpeningHours {
@@ -238,10 +245,7 @@ class RestaurantModel {
 
   // Normalize a phone number into international format
   static String _normalizePhoneNumber(String value) {
-    final cleaned = value.trim().replaceAll(
-      RegExp(r'[\s()-]'),
-      '',
-    );
+    final cleaned = value.trim().replaceAll(RegExp(r'[\s()-]'), '');
 
     if (!RegExp(r'^\+?[0-9]+$').hasMatch(cleaned)) {
       return '';
@@ -265,15 +269,13 @@ class RestaurantModel {
     }
 
     // Validate international phone number format
-    if (!RegExp(r'^\+[1-9][0-9]{7,14}$')
-        .hasMatch(normalized)) {
+    if (!RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(normalized)) {
       return '';
     }
 
     // Validate Sri Lankan number length
     if (normalized.startsWith('+94') &&
-        !RegExp(r'^\+94[1-9][0-9]{8}$')
-            .hasMatch(normalized)) {
+        !RegExp(r'^\+94[1-9][0-9]{8}$').hasMatch(normalized)) {
       return '';
     }
 
@@ -281,20 +283,16 @@ class RestaurantModel {
   }
 
   // Return the normalized restaurant phone number
-  String get normalizedPhoneNumber =>
-      _normalizePhoneNumber(phoneNumber);
+  String get normalizedPhoneNumber => _normalizePhoneNumber(phoneNumber);
 
   // Return the normalized WhatsApp number
-  String get normalizedWhatsappNumber =>
-      _normalizePhoneNumber(whatsappNumber);
+  String get normalizedWhatsappNumber => _normalizePhoneNumber(whatsappNumber);
 
   // Check phone number availability
-  bool get hasPhoneNumber =>
-      normalizedPhoneNumber.isNotEmpty;
+  bool get hasPhoneNumber => normalizedPhoneNumber.isNotEmpty;
 
   // Check WhatsApp number availability
-  bool get hasWhatsappNumber =>
-      normalizedWhatsappNumber.isNotEmpty;
+  bool get hasWhatsappNumber => normalizedWhatsappNumber.isNotEmpty;
 
   // WhatsApp requires digits without the plus sign
   String get whatsappInternationalNumber {
@@ -323,8 +321,7 @@ class RestaurantModel {
       return false;
     }
 
-    return (uri.scheme == 'https' ||
-        uri.scheme == 'http') &&
+    return (uri.scheme == 'https' || uri.scheme == 'http') &&
         uri.hasAuthority &&
         uri.host.isNotEmpty &&
         uri.userInfo.isEmpty;
@@ -332,17 +329,14 @@ class RestaurantModel {
 
   // Check whether any contact information is available
   bool get hasContactInformation =>
-      hasPhoneNumber ||
-          hasWhatsappNumber ||
-          hasEmail ||
-          hasWebsite;
+      hasPhoneNumber || hasWhatsappNumber || hasEmail || hasWebsite;
 
   // Validate restaurant location coordinates
   bool get hasValidLocation =>
       latitude.isFinite &&
-          longitude.isFinite &&
-          latitude >= -90 &&
-          latitude <= 90 &&
-          longitude >= -180 &&
-          longitude <= 180;
+      longitude.isFinite &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      longitude >= -180 &&
+      longitude <= 180;
 }

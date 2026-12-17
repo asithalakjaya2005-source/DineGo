@@ -7,6 +7,7 @@ import '../../widgets/error_message.dart';
 
 import '../splash/splash_screen.dart';
 import '../home/home_screen.dart';
+import '../admin/admin_dashboard_screen.dart';
 
 import 'login_screen.dart';
 import 'register_screen.dart';
@@ -45,60 +46,78 @@ class _AuthGateState extends State<AuthGate> {
 
       builder: (context, child) {
         switch (_viewModel.status) {
-
-        // Check the current authentication session
+          // Check the current authentication session
           case AuthStatus.checking:
             return const SplashScreen();
 
-        // Display login and registration screens
+          // Display login and registration screens
           case AuthStatus.signedOut:
-            return _SignedOutFlow(
-              viewModel: _viewModel,
-            );
+            return _SignedOutFlow(viewModel: _viewModel);
 
-        // Require email verification before access
+          // Require email verification before access
           case AuthStatus.emailVerificationRequired:
 
-          // Return to registration with existing details
+            // Return to registration with existing details
             if (_viewModel.isEditingRegistration) {
               return RegisterScreen(
-                key: const ValueKey(
-                  'registration_correction',
-                ),
+                key: const ValueKey('registration_correction'),
 
                 viewModel: _viewModel,
 
                 isCorrection: true,
 
                 onLogin: () {
-                  _viewModel
-                      .closeRegistrationCorrection();
+                  _viewModel.closeRegistrationCorrection();
                 },
               );
             }
 
             // Display email verification screen
-            return EmailVerificationScreen(
-              viewModel: _viewModel,
-            );
+            return EmailVerificationScreen(viewModel: _viewModel);
 
-        // Allow verified users to access the home screen
+          // Navigate verified users according to their role
           case AuthStatus.signedIn:
+            final profile = _viewModel.userProfile;
+
+            // Prevent access without a valid user profile
+            if (profile == null) {
+              return _SessionErrorScreen(viewModel: _viewModel);
+            }
+
+            // Prevent access without email verification
+            if (!_viewModel.isEmailVerified) {
+              return EmailVerificationScreen(viewModel: _viewModel);
+            }
+
+            // Display the administrator dashboard
+            if (profile.isAdmin) {
+              return AdminDashboardScreen(
+                key: ValueKey('admin_${profile.uid}'),
+
+                fullName: profile.fullName,
+
+                isBusy: _viewModel.isBusy,
+
+                onLogout: () async {
+                  await _viewModel.logout();
+                },
+              );
+            }
+
+            // Display the customer home screen
             return HomeScreen(
+              key: ValueKey('customer_${profile.uid}'),
+
               viewModel: _viewModel,
             );
 
-        // Complete a missing user profile
+          // Complete a missing user profile
           case AuthStatus.profileIncomplete:
-            return CompleteProfileScreen(
-              viewModel: _viewModel,
-            );
+            return CompleteProfileScreen(viewModel: _viewModel);
 
-        // Display authentication session errors
+          // Display authentication session errors
           case AuthStatus.sessionError:
-            return _SessionErrorScreen(
-              viewModel: _viewModel,
-            );
+            return _SessionErrorScreen(viewModel: _viewModel);
         }
       },
     );
@@ -106,27 +125,19 @@ class _AuthGateState extends State<AuthGate> {
 }
 
 // Available signed-out screens
-enum _AuthPage {
-  login,
-  register,
-  forgotPassword,
-}
+enum _AuthPage { login, register, forgotPassword }
 
 // Manage navigation between authentication screens
 class _SignedOutFlow extends StatefulWidget {
   final AuthViewModel viewModel;
 
-  const _SignedOutFlow({
-    required this.viewModel,
-  });
+  const _SignedOutFlow({required this.viewModel});
 
   @override
-  State<_SignedOutFlow> createState() =>
-      _SignedOutFlowState();
+  State<_SignedOutFlow> createState() => _SignedOutFlowState();
 }
 
-class _SignedOutFlowState
-    extends State<_SignedOutFlow> {
+class _SignedOutFlowState extends State<_SignedOutFlow> {
   _AuthPage _currentPage = _AuthPage.login;
 
   // Navigate between signed-out screens
@@ -145,8 +156,7 @@ class _SignedOutFlowState
     Widget screen;
 
     switch (_currentPage) {
-
-    // Login screen
+      // Login screen
       case _AuthPage.login:
         screen = LoginScreen(
           viewModel: widget.viewModel,
@@ -160,12 +170,10 @@ class _SignedOutFlowState
           },
         );
 
-    // Normal registration screen
+      // Normal registration screen
       case _AuthPage.register:
         screen = RegisterScreen(
-          key: const ValueKey(
-            'new_registration',
-          ),
+          key: const ValueKey('new_registration'),
 
           viewModel: widget.viewModel,
 
@@ -176,7 +184,7 @@ class _SignedOutFlowState
           },
         );
 
-    // Password reset screen
+      // Password reset screen
       case _AuthPage.forgotPassword:
         screen = ForgotPasswordScreen(
           viewModel: widget.viewModel,
@@ -189,8 +197,7 @@ class _SignedOutFlowState
 
     // Handle Android back navigation
     return PopScope<Object?>(
-      canPop: _currentPage == _AuthPage.login &&
-          !widget.viewModel.isBusy,
+      canPop: _currentPage == _AuthPage.login && !widget.viewModel.isBusy,
 
       onPopInvokedWithResult: (didPop, result) {
         if (didPop || widget.viewModel.isBusy) {
@@ -211,9 +218,7 @@ class _SignedOutFlowState
 class _SessionErrorScreen extends StatelessWidget {
   final AuthViewModel viewModel;
 
-  const _SessionErrorScreen({
-    required this.viewModel,
-  });
+  const _SessionErrorScreen({required this.viewModel});
 
   @override
   Widget build(BuildContext context) {
@@ -226,13 +231,10 @@ class _SessionErrorScreen extends StatelessWidget {
             padding: const EdgeInsets.all(24),
 
             child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: 440,
-              ),
+              constraints: const BoxConstraints(maxWidth: 440),
 
               child: Column(
-                crossAxisAlignment:
-                CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
 
                 children: [
                   const Icon(
@@ -259,7 +261,7 @@ class _SessionErrorScreen extends StatelessWidget {
 
                   const Text(
                     'Please check your internet '
-                        'connection and try again.',
+                    'connection and try again.',
 
                     textAlign: TextAlign.center,
 
@@ -271,9 +273,7 @@ class _SessionErrorScreen extends StatelessWidget {
 
                   const SizedBox(height: 24),
 
-                  ErrorMessage(
-                    message: viewModel.errorMessage,
-                  ),
+                  ErrorMessage(message: viewModel.errorMessage),
 
                   const SizedBox(height: 24),
 
@@ -287,9 +287,8 @@ class _SessionErrorScreen extends StatelessWidget {
                     onPressed: viewModel.isBusy
                         ? null
                         : () async {
-                      await viewModel
-                          .refreshSession();
-                    },
+                            await viewModel.refreshSession();
+                          },
                   ),
 
                   const SizedBox(height: 16),
@@ -298,12 +297,10 @@ class _SessionErrorScreen extends StatelessWidget {
                     onPressed: viewModel.isBusy
                         ? null
                         : () async {
-                      await viewModel.logout();
-                    },
+                            await viewModel.logout();
+                          },
 
-                    icon: const Icon(
-                      Icons.logout_rounded,
-                    ),
+                    icon: const Icon(Icons.logout_rounded),
 
                     label: const Text('Sign Out'),
                   ),

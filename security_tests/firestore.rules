@@ -1,0 +1,836 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // AUTHENTICATION AND ROLE VALIDATION
+    // ==========================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId;
+    }
+
+    // User profile existence validation.
+
+    function hasUserProfile() {
+      return isSignedIn()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        );
+    }
+
+    // Administrator role validation.
+
+    function isAdmin() {
+      return isEmailVerified()
+        && hasUserProfile()
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.get('role', 'customer') == 'admin';
+    }
+
+    // ==========================================
+    // USER PROFILE VALIDATION
+    // ==========================================
+
+    function isValidFullName(name) {
+      return name is string
+        && name == name.trim()
+        && name.size() >= 2
+        && name.size() <= 50;
+    }
+
+    function isValidUserProfile() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'fullName',
+          'email',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName',
+          'email',
+          'createdAt',
+          'role'
+        ])
+        && data.get('role', 'customer') in [
+          'customer',
+          'admin'
+        ]
+        && isValidFullName(data.fullName)
+        && data.email is string
+        && data.email == request.auth.token.email
+        && data.createdAt is timestamp;
+    }
+
+    // Prevent role assignment during registration.
+
+    function isValidUserCreation() {
+      return isValidUserProfile()
+        && !request.resource.data.keys().hasAny([
+          'role'
+        ])
+        && request.resource.data.createdAt
+          == request.time;
+    }
+
+    // Prevent unauthorized role changes.
+
+    function isRoleUnchanged() {
+      return !request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasAny(['role']);
+    }
+
+    function isValidNameUpdate() {
+      return request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['fullName']);
+    }
+
+    function isValidEmailUpdate() {
+      return request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['email'])
+        && request.resource.data.email
+          != resource.data.email
+        && request.resource.data.email
+          == request.auth.token.email;
+    }
+
+    // ==========================================
+    // RESTAURANT EXISTENCE AND STATUS
+    // ==========================================
+
+    function restaurantExists(restaurantId) {
+      return exists(
+        /databases/$(database)/documents/restaurants/$(restaurantId)
+      );
+    }
+
+    function isActiveRestaurant(restaurantId) {
+      return restaurantExists(restaurantId)
+        && get(
+          /databases/$(database)/documents/restaurants/$(restaurantId)
+        ).data.isActive == true;
+    }
+
+    // ==========================================
+    // GENERAL INPUT VALIDATION
+    // ==========================================
+
+    function isValidText(value, minLength, maxLength) {
+      return value is string
+        && value == value.trim()
+        && value.size() >= minLength
+        && value.size() <= maxLength;
+    }
+
+    // Optional website and image URL validation.
+
+    function isValidOptionalUrl(value) {
+      return value is string
+        && value == value.trim()
+        && value.size() <= 2048
+        && (
+          value == ''
+          || value.matches(
+            'https?://[^/@?#\\s]+([/?#][^\\s]*)?'
+          )
+        );
+    }
+
+    // Optional email validation.
+
+    function isValidOptionalEmail(value) {
+      return value is string
+        && value == value.trim()
+        && value.size() <= 254
+        && (
+          value == ''
+          || value.matches(
+            '[A-Za-z0-9._%+\\-]+@[A-Za-z0-9\\-]+(\\.[A-Za-z0-9\\-]+)+'
+          )
+        );
+    }
+
+    // Local and international phone number validation.
+
+    function isValidPhoneFormat(value) {
+      let cleaned = value.replace('[\\s()-]', '');
+
+      return cleaned.matches(
+          '0[0-9]{9}'
+        )
+        || cleaned.matches(
+          '94[0-9]{9}'
+        )
+        || cleaned.matches(
+          '(\\+94|0094)[1-9][0-9]{8}'
+        )
+        || (
+          cleaned.matches(
+            '(\\+|00)[1-9][0-9]{7,14}'
+          )
+          && !cleaned.matches(
+            '(\\+94|0094).*'
+          )
+        );
+    }
+
+    function isValidOptionalPhone(value) {
+      return value is string
+        && value == value.trim()
+        && value.size() <= 40
+        && (
+          value == ''
+          || isValidPhoneFormat(value)
+        );
+    }
+
+    // ==========================================
+    // RESTAURANT MANAGEMENT VALIDATION
+    // ==========================================
+
+    // Restaurant location validation.
+
+    function isValidRestaurantLocation(data) {
+      return data.latitude is number
+        && data.latitude >= -90
+        && data.latitude <= 90
+        && data.longitude is number
+        && data.longitude >= -180
+        && data.longitude <= 180;
+    }
+
+    // Restaurant opening and closing time validation.
+
+    function isValidOpeningHours(opening, closing) {
+      return opening is string
+        && closing is string
+        && (
+          (
+            opening == ''
+            && closing == ''
+          )
+          || (
+            opening.matches(
+              '([01][0-9]|2[0-3]):[0-5][0-9]'
+            )
+            && closing.matches(
+              '([01][0-9]|2[0-3]):[0-5][0-9]'
+            )
+            && opening != closing
+          )
+        );
+    }
+
+    // Validate editable restaurant information.
+
+    function isValidRestaurantDetails(data) {
+      return isValidText(data.name, 2, 100)
+        && isValidText(data.description, 1, 1000)
+        && isValidText(data.category, 1, 50)
+        && isValidText(data.address, 1, 250)
+        && isValidRestaurantLocation(data)
+        && isValidOptionalUrl(data.imageUrl)
+        && isValidOptionalPhone(
+          data.get('phoneNumber', '')
+        )
+        && isValidOptionalPhone(
+          data.get('whatsappNumber', '')
+        )
+        && isValidOptionalEmail(
+          data.get('email', '')
+        )
+        && isValidOptionalUrl(
+          data.get('websiteUrl', '')
+        );
+    }
+
+    // Validate new restaurant creation.
+
+    function isValidRestaurantCreation() {
+      let data = request.resource.data;
+
+      let fields = [
+        'name',
+        'description',
+        'category',
+        'address',
+        'latitude',
+        'longitude',
+        'rating',
+        'reviewCount',
+        'imageUrl',
+        'isActive',
+        'openingTime',
+        'closingTime',
+        'phoneNumber',
+        'whatsappNumber',
+        'email',
+        'websiteUrl'
+      ];
+
+      return data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields)
+        && isValidRestaurantDetails(data)
+        && data.rating is number
+        && data.rating == 0
+        && data.reviewCount is int
+        && data.reviewCount == 0
+        && data.isActive is bool
+        && isValidOpeningHours(
+          data.openingTime,
+          data.closingTime
+        );
+    }
+
+    // Restrict restaurant information updates.
+
+    function isValidRestaurantUpdate() {
+      let data = request.resource.data;
+
+      return data.diff(resource.data)
+        .affectedKeys()
+        .hasOnly([
+          'name',
+          'description',
+          'category',
+          'address',
+          'latitude',
+          'longitude',
+          'imageUrl',
+          'phoneNumber',
+          'whatsappNumber',
+          'email',
+          'websiteUrl'
+        ])
+        && isValidRestaurantDetails(data);
+    }
+
+    // Validate restaurant activation and deactivation.
+
+    function isValidRestaurantStatusUpdate() {
+      return request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['isActive'])
+        && request.resource.data.isActive is bool;
+    }
+
+    // ==========================================
+    // OPENING HOURS MANAGEMENT VALIDATION
+    // ==========================================
+
+    // Restrict opening hours updates to permitted fields.
+
+    function isValidRestaurantOpeningHoursUpdate() {
+      let data = request.resource.data;
+
+      return data.diff(resource.data)
+        .affectedKeys()
+        .hasOnly([
+          'openingTime',
+          'closingTime'
+        ])
+        && isValidOpeningHours(
+          data.openingTime,
+          data.closingTime
+        );
+    }
+
+    // ==========================================
+    // FOOD MENU MANAGEMENT VALIDATION
+    // ==========================================
+
+    // Validate food item prices in LKR.
+
+    function isValidMenuItemPrice(price) {
+      return price is number
+        && price >= 0.01
+        && price <= 1000000
+        && math.abs(
+          (price * 100) - math.round(price * 100)
+        ) <= 0.000001;
+    }
+
+    // Validate food item information.
+
+    function isValidMenuItemData(data) {
+      let fields = [
+        'name',
+        'description',
+        'category',
+        'price',
+        'imageUrl',
+        'isAvailable'
+      ];
+
+      return data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields)
+        && isValidText(data.name, 2, 100)
+        && isValidText(data.description, 1, 500)
+        && isValidText(data.category, 1, 50)
+        && isValidMenuItemPrice(data.price)
+        && isValidOptionalUrl(data.imageUrl)
+        && data.isAvailable is bool;
+    }
+
+    // Validate food item creation.
+
+    function isValidMenuItemCreation() {
+      return isValidMenuItemData(
+        request.resource.data
+      );
+    }
+
+    // Restrict food item updates to permitted fields.
+
+    function isValidMenuItemUpdate() {
+      return request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly([
+          'name',
+          'description',
+          'category',
+          'price',
+          'imageUrl',
+          'isAvailable'
+        ])
+        && isValidMenuItemData(
+          request.resource.data
+        );
+    }
+
+    // ==========================================
+    // DELIVERY METHODS MANAGEMENT VALIDATION
+    // ==========================================
+
+    // Validate delivery fees in LKR.
+    // Zero is permitted for free delivery or collection.
+
+    function isValidDeliveryFee(fee) {
+      return fee is number
+        && fee >= 0
+        && fee <= 100000
+        && math.abs(
+          (fee * 100) - math.round(fee * 100)
+        ) <= 0.000001;
+    }
+
+    // Validate the optional delivery contact number.
+
+    function isValidDeliveryContactNumber(value) {
+      return value is string
+        && value == value.trim()
+        && value.size() <= 16
+        && (
+          value == ''
+          || value.matches(
+            '\\+?[0-9]{7,15}'
+          )
+        );
+    }
+
+    // Validate all delivery method document fields.
+
+    function isValidDeliveryMethodData(data) {
+      let fields = [
+        'name',
+        'description',
+        'deliveryFee',
+        'estimatedTime',
+        'contactNumber',
+        'orderUrl',
+        'isAvailable'
+      ];
+
+      return data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields)
+        && isValidText(data.name, 2, 100)
+        && isValidText(data.description, 1, 500)
+        && isValidDeliveryFee(data.deliveryFee)
+        && isValidText(data.estimatedTime, 0, 100)
+        && isValidDeliveryContactNumber(
+          data.contactNumber
+        )
+        && isValidOptionalUrl(data.orderUrl)
+        && data.isAvailable is bool;
+    }
+
+    // Validate new delivery method creation.
+
+    function isValidDeliveryMethodCreation() {
+      return isValidDeliveryMethodData(
+        request.resource.data
+      );
+    }
+
+    // Restrict delivery method information updates.
+
+    function isValidDeliveryMethodDetailsUpdate() {
+      let data = request.resource.data;
+
+      return data.diff(resource.data)
+        .affectedKeys()
+        .hasOnly([
+          'name',
+          'description',
+          'deliveryFee',
+          'estimatedTime',
+          'contactNumber',
+          'orderUrl'
+        ])
+        && isValidDeliveryMethodData(data);
+    }
+
+    // Restrict delivery method availability updates.
+
+    function isValidDeliveryMethodAvailabilityUpdate() {
+      let data = request.resource.data;
+
+      return data.diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['isAvailable'])
+        && isValidDeliveryMethodData(data);
+    }
+
+    // Allow only available delivery methods
+    // belonging to active restaurants for customers.
+
+    function canReadAvailableDeliveryMethod(
+      restaurantId
+    ) {
+      return isActiveRestaurant(restaurantId)
+        && resource.data.isAvailable == true;
+    }
+
+    // ==========================================
+    // REVIEW VALIDATION
+    // ==========================================
+
+    function isValidReviewAuthor(authorName) {
+      return hasUserProfile()
+        && isValidFullName(authorName)
+        && authorName == get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.fullName;
+    }
+
+    function isValidRating(rating) {
+      return rating is int
+        && rating >= 1
+        && rating <= 5;
+    }
+
+    function isValidComment(comment) {
+      return comment is string
+        && comment == comment.trim()
+        && comment.size() >= 1
+        && comment.size() <= 500;
+    }
+
+    function isValidReviewData(
+      restaurantId,
+      reviewId
+    ) {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'restaurantId',
+          'userId',
+          'authorName',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'restaurantId',
+          'userId',
+          'authorName',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.restaurantId is string
+        && data.restaurantId == restaurantId
+        && data.userId is string
+        && data.userId == reviewId
+        && data.userId == request.auth.uid
+        && isValidFullName(data.authorName)
+        && isValidRating(data.rating)
+        && isValidComment(data.comment)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidReviewCreation(
+      restaurantId,
+      reviewId
+    ) {
+      return isValidReviewData(
+          restaurantId,
+          reviewId
+        )
+        && isValidReviewAuthor(
+          request.resource.data.authorName
+        )
+        && request.resource.data.createdAt
+          == request.time
+        && request.resource.data.updatedAt
+          == request.time;
+    }
+
+    function isValidReviewUpdate(
+      restaurantId,
+      reviewId
+    ) {
+      return isValidReviewData(
+          restaurantId,
+          reviewId
+        )
+        && resource.data.userId
+          == request.auth.uid
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'rating',
+            'comment',
+            'updatedAt'
+          ])
+        && request.resource.data.updatedAt
+          == request.time;
+    }
+
+    // ==========================================
+    // FAVORITE VALIDATION
+    // ==========================================
+
+    function isValidFavoriteData(restaurantId) {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'restaurantId',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'restaurantId',
+          'createdAt'
+        ])
+        && data.restaurantId is string
+        && data.restaurantId == restaurantId
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // ==========================================
+    // USER PROFILE SECURITY RULES
+    // ==========================================
+
+    match /users/{userId} {
+
+      allow get: if isOwner(userId);
+
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidUserCreation();
+
+      allow update: if isOwner(userId)
+        && isEmailVerified()
+        && isValidUserProfile()
+        && isRoleUnchanged()
+        && (
+          isValidNameUpdate()
+          || isValidEmailUpdate()
+        );
+
+      allow delete: if false;
+
+      // Customer favorites security rules.
+
+      match /favorites/{restaurantId} {
+
+        allow get, list: if isOwner(userId)
+          && isEmailVerified();
+
+        allow create: if isOwner(userId)
+          && isEmailVerified()
+          && hasUserProfile()
+          && isActiveRestaurant(restaurantId)
+          && isValidFavoriteData(restaurantId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId)
+          && isEmailVerified();
+      }
+    }
+
+    // ==========================================
+    // RESTAURANT SECURITY RULES
+    // ==========================================
+
+    match /restaurants/{restaurantId} {
+
+      // Allow verified users to read restaurants.
+
+      allow read: if isEmailVerified();
+
+      // Allow administrators to create restaurants.
+
+      allow create: if isAdmin()
+        && isValidRestaurantCreation();
+
+      // Allow administrators to update restaurant
+      // information, activation status or opening hours.
+
+      allow update: if isAdmin()
+        && (
+          isValidRestaurantUpdate()
+          || isValidRestaurantStatusUpdate()
+          || isValidRestaurantOpeningHoursUpdate()
+        );
+
+      // Prevent permanent restaurant deletion.
+
+      allow delete: if false;
+
+      // ========================================
+      // RESTAURANT MENU SECURITY RULES
+      // ========================================
+
+      match /menuItems/{menuItemId} {
+
+        // Verified customers can read active restaurant menus.
+        // Administrators can read inactive restaurant menus.
+
+        allow read: if isEmailVerified()
+          && (
+            isActiveRestaurant(restaurantId)
+            || isAdmin()
+          );
+
+        // Only administrators can create food items.
+
+        allow create: if isAdmin()
+          && restaurantExists(restaurantId)
+          && isValidMenuItemCreation();
+
+        // Only administrators can edit food items,
+        // update prices and change availability.
+
+        allow update: if isAdmin()
+          && restaurantExists(restaurantId)
+          && isValidMenuItemUpdate();
+
+        // Prevent permanent food item deletion.
+
+        allow delete: if false;
+      }
+
+      // ========================================
+      // DELIVERY METHODS SECURITY RULES
+      // ========================================
+
+      match /deliveryMethods/{deliveryMethodId} {
+
+        // Administrators can read all delivery methods
+        // of existing restaurants.
+        //
+        // Verified customers can read only available
+        // delivery methods of active restaurants.
+
+        allow read: if isEmailVerified()
+          && restaurantExists(restaurantId)
+          && (
+            isAdmin()
+            || canReadAvailableDeliveryMethod(
+              restaurantId
+            )
+          );
+
+        // Only administrators can create delivery methods.
+
+        allow create: if isAdmin()
+          && restaurantExists(restaurantId)
+          && isValidDeliveryMethodCreation();
+
+        // Only administrators can update delivery details,
+        // fees or availability.
+
+        allow update: if isAdmin()
+          && restaurantExists(restaurantId)
+          && (
+            isValidDeliveryMethodDetailsUpdate()
+            || isValidDeliveryMethodAvailabilityUpdate()
+          );
+
+        // Prevent permanent delivery method deletion.
+
+        allow delete: if false;
+      }
+
+      // ========================================
+      // RESTAURANT REVIEW SECURITY RULES
+      // ========================================
+
+      match /reviews/{reviewId} {
+
+        allow read: if isEmailVerified()
+          && isActiveRestaurant(restaurantId);
+
+        allow create: if isEmailVerified()
+          && isOwner(reviewId)
+          && isActiveRestaurant(restaurantId)
+          && isValidReviewCreation(
+            restaurantId,
+            reviewId
+          );
+
+        allow update: if isEmailVerified()
+          && isOwner(reviewId)
+          && isActiveRestaurant(restaurantId)
+          && isValidReviewUpdate(
+            restaurantId,
+            reviewId
+          );
+
+        allow delete: if isEmailVerified()
+          && isOwner(reviewId)
+          && isActiveRestaurant(restaurantId)
+          && resource.data.userId
+            == request.auth.uid
+          && resource.data.restaurantId
+            == restaurantId;
+      }
+    }
+
+    // Deny all other database access.
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
