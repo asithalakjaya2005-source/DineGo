@@ -53,3 +53,6 @@ app.*.map.json
 /security_tests/firebase-debug*.log
 /security_tests/firestore-debug.log
 /security_tests/ui-debug.log
+
+# Firebase Hosting local cache
+/.firebase/
